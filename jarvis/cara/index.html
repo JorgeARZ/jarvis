@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Jarvis</title>
+<style>
+  :root { --accent: #8ab8ff; --text: #eef6ff; --dim: rgba(238, 246, 255, .55); --font: "Segoe UI", system-ui, sans-serif; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: #03040a; color: var(--text); font-family: var(--font); user-select: none; }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  header { position: fixed; top: 0; left: 0; right: 0; height: 44px; display: flex; align-items: center; z-index: 2; }
+  .drag { flex: 1; height: 100%; display: flex; align-items: center; gap: 16px; padding: 0 20px; }
+  .logo { font-size: 13px; font-weight: 600; letter-spacing: .5em; color: var(--accent); transition: color .5s; }
+  .clock { margin-left: auto; font-size: 12px; color: var(--dim); letter-spacing: .08em; }
+  .winbtn { width: 46px; height: 44px; border: 0; background: transparent; color: var(--dim); cursor: pointer; display: grid; place-items: center; }
+  .winbtn:hover { background: rgba(255, 255, 255, .06); color: var(--text); }
+  .winbtn.close:hover { background: #ff3355; color: #fff; }
+
+  #stage { position: fixed; left: 0; right: 0; top: 75%; text-align: center; pointer-events: none; padding: 0 32px; }
+  #state { font-size: 12px; letter-spacing: .55em; color: var(--accent); transition: color .5s; }
+  #detail { font-size: 12px; color: var(--dim); min-height: 18px; margin: 6px 0 12px; }
+
+  footer { position: fixed; bottom: 18px; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 22px; flex-wrap: wrap; }
+  #telemetry { font: 12px Consolas, monospace; color: var(--dim); letter-spacing: .04em; }
+  .btns { display: flex; gap: 8px; }
+  .btn { padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .04);
+         color: var(--dim); font: 600 12px var(--font); letter-spacing: .06em; cursor: pointer; }
+  .btn:hover { color: var(--text); }
+  .btn.on { border-color: var(--accent); color: var(--accent); background: rgba(138, 184, 255, .1); }
+  #stop { display: none; border-color: rgba(255, 51, 85, .6); color: #ff6680; }
+  #stop.show { display: inline-block; }
+
+  /* Paneles laterales: rendimiento y conversación */
+  .panel { position: fixed; top: 60px; bottom: 74px; background: rgba(12, 16, 32, .55); border: 1px solid rgba(138, 184, 255, .14);
+           border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; z-index: 1; }
+  #perf { left: 18px; width: 250px; bottom: auto; max-height: calc(100% - 134px); } /* tan alto como su contenido */
+  #chat { right: 18px; width: 300px; }
+  .ptitle { font-size: 11px; letter-spacing: .32em; color: var(--accent); transition: color .5s; }
+  .metric .row { display: flex; justify-content: space-between; gap: 8px; font: 12px Consolas, monospace; color: var(--dim); }
+  .metric .row b { color: var(--text); font-weight: normal; white-space: nowrap; }
+  .metric .sub { font: 11px Consolas, monospace; color: var(--dim); margin-top: 3px; }
+  .bar { height: 4px; background: rgba(255, 255, 255, .07); border-radius: 2px; margin-top: 5px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: 2px; transition: width .6s, background .6s; }
+  #metrics { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+  #bubbles { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; user-select: text; }
+  #bubbles::-webkit-scrollbar, #metrics::-webkit-scrollbar { width: 4px; }
+  #bubbles::-webkit-scrollbar-thumb, #metrics::-webkit-scrollbar-thumb { background: rgba(138, 184, 255, .3); border-radius: 2px; }
+  .bubble { padding: 8px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; max-width: 92%; animation: pop .25s ease-out; }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px); } }
+  .bubble.you { align-self: flex-end; background: rgba(255, 255, 255, .07); border-bottom-right-radius: 3px; }
+  .bubble.jarvis { align-self: flex-start; background: rgba(138, 184, 255, .12); border: 1px solid rgba(138, 184, 255, .25); border-bottom-left-radius: 3px; }
+  .empty { font-size: 12px; color: var(--dim); }
+
+  /* Lo que suena (YouTube, Spotify…), por los controles multimedia de Windows */
+  .card { border: 1px solid rgba(138, 184, 255, .14); border-radius: 12px; padding: 12px; background: rgba(255, 255, 255, .03); }
+  .card .ptitle { font-size: 10px; letter-spacing: .28em; margin-bottom: 8px; }
+  #m-title { font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #m-artist { font-size: 12px; color: var(--dim); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #m-bar { background: var(--accent); }
+  #m-time { font: 11px Consolas, monospace; color: var(--dim); margin-top: 4px; text-align: right; }
+  .ctrl { display: flex; gap: 22px; justify-content: center; margin-top: 6px; }
+  .ctrl button { background: none; border: 0; color: var(--text); opacity: .7; cursor: pointer; display: grid; place-items: center; padding: 4px; }
+  .ctrl button:hover { opacity: 1; }
+  .ctrl svg { width: 16px; height: 16px; fill: currentColor; }
+  body.wide #stage { left: 290px; right: 340px; }
+  body:not(.wide) .panel { display: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<header>
+  <div class="drag pywebview-drag-region"><span class="logo" id="logo">J A R V I S</span><span class="clock" id="clock"></span></div>
+  <button class="winbtn" id="full" title="Pantalla completa (F11)"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1 4V1h3M8 1h3v3M11 8v3H8M4 11H1V8"/></svg></button>
+  <button class="winbtn" id="min" title="Minimizar"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor" stroke-width="1.4"/></svg></button>
+  <button class="winbtn close" id="close" title="Cerrar (vuelve con /jarvis en Claude Code)"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="currentColor" stroke-width="1.4"/></svg></button>
+</header>
+
+<div id="stage">
+  <div id="state">CONECTANDO</div>
+  <div id="detail">Esperando a Claude Code…</div>
+</div>
+
+<aside class="panel" id="perf"><div class="ptitle">RENDIMIENTO</div><div id="metrics"><div class="empty">Leyendo el PC…</div></div>
+  <div class="card" id="music" hidden>
+    <div class="ptitle" id="m-app">SONANDO</div>
+    <div id="m-title"></div><div id="m-artist"></div>
+    <div class="bar"><i id="m-bar"></i></div><div id="m-time"></div>
+    <div class="ctrl">
+      <button id="m-prev" title="Anterior"><svg viewBox="0 0 16 16"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg></button>
+      <button id="m-play" title="Pausa / seguir"></button>
+      <button id="m-next" title="Siguiente"><svg viewBox="0 0 16 16"><path d="M11 2h2v12h-2zM2 2v12l8-6z"/></svg></button>
+    </div>
+  </div>
+</aside>
+<aside class="panel" id="chat"><div class="ptitle">CONVERSACIÓN</div><div id="bubbles"><div class="empty" id="no-bubbles">Háblame y aquí verás lo que nos decimos.</div></div></aside>
+
+<footer>
+  <div id="telemetry"></div>
+  <div class="btns">
+    <button class="btn" id="stop" title="Esc">CALLAR</button>
+    <button class="btn on" id="voz">VOZ · ON</button>
+    <button class="btn on" id="micro">MICRO · ON</button>
+  </div>
+</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const api = () => window.pywebview && window.pywebview.api;
+const TAU = Math.PI * 2;
+const canvas = $("c"), ctx = canvas.getContext("2d");
+let W = 0, H = 0;
+function resize() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener("resize", resize);
+resize();
+
+// ---------- Estado que manda Claude Code (jarvis.update) ----------
+const LABELS = { idle: "EN ESPERA", listening: "TE ESCUCHO", thinking: "PENSANDO", speaking: "HABLANDO", muted: "MICRO APAGADO", offline: "CONECTANDO" };
+const COLORS = { idle: [90, 140, 255], listening: [60, 235, 255], thinking: [190, 110, 255], speaking: [170, 225, 255], muted: [90, 100, 120], offline: [255, 90, 110] };
+let mode = "offline", lastReply = "";
+const weight = Object.fromEntries(Object.keys(COLORS).map((k) => [k, k === "offline" ? 1 : 0]));
+
+// Burbujas: lo que dices se va completando en la misma burbuja mientras hablas.
+const MAX_BUBBLES = 40;
+let youBubble = null, lastHeard = "";
+function addBubble(kind, text) {
+  $("no-bubbles")?.remove();
+  const el = document.createElement("div");
+  el.className = `bubble ${kind}`;
+  el.textContent = text;
+  const list = $("bubbles");
+  list.append(el);
+  while (list.children.length > MAX_BUBBLES) list.firstElementChild.remove();
+  list.scrollTop = list.scrollHeight;
+  return el;
+}
+function trackBubbles(s) {
+  if (s.heard && s.heard !== lastHeard) {
+    const continues = youBubble && (s.heard.startsWith(lastHeard) || mode === "listening");
+    if (continues) youBubble.textContent = s.heard;
+    else youBubble = addBubble("you", s.heard);
+    lastHeard = s.heard;
+  }
+  if (s.reply && s.reply !== lastReply) {
+    addBubble("jarvis", s.reply);
+    youBubble = null;
+  }
+}
+
+window.jarvis = {
+  update(s) {
+    trackBubbles(s);
+    lastReply = s.reply || "";
+    mode = COLORS[s.mode] ? s.mode : "idle";
+    const c = COLORS[mode], css = `rgb(${c[0]},${c[1]},${c[2]})`;
+    $("state").textContent = LABELS[mode];
+    $("state").style.color = css;
+    $("logo").style.color = css;
+    for (const t of document.querySelectorAll(".ptitle")) t.style.color = css;
+    $("detail").textContent = s.detail || (mode === "idle" ? "Háblame cuando quieras" : "");
+    $("stop").classList.toggle("show", mode === "speaking");
+    $("voz").classList.toggle("on", !!s.voiceOn);
+    $("voz").textContent = s.voiceOn ? "VOZ · ON" : "VOZ · OFF";
+    $("micro").classList.toggle("on", !!s.micOn);
+    $("micro").textContent = s.micOn ? "MICRO · ON" : "MICRO · OFF";
+  },
+};
+
+// ---------- Nivel de audio: micro real al escuchar, voz simulada al hablar ----------
+let level = 0, micLevel = 0, speakEnv = 0;
+const BINS = 64, bins = new Float32Array(BINS);
+async function pollMic() {
+  try { micLevel = (mode === "idle" || mode === "listening") ? await api().level() : 0; } catch (e) { micLevel = 0; }
+  setTimeout(pollMic, 60);
+}
+function sampleAudio(dt) {
+  let target = 0;
+  if (mode === "speaking") {
+    if (Math.random() < dt * 7) speakEnv = Math.max(speakEnv, .5 + Math.random() * .5);
+    target = speakEnv;
+  } else if (mode === "listening" || mode === "idle") {
+    target = Math.min(1, micLevel * (mode === "idle" ? .7 : 1.2));
+  }
+  speakEnv *= Math.pow(.03, dt);
+  level += (target - level) * Math.min(1, dt * 12);
+  for (let i = 0; i < BINS; i++) {
+    const t = level * (Math.exp(-i / 16) * .85 + .15) * (.5 + .5 * Math.random());
+    bins[i] += (t - bins[i]) * Math.min(1, dt * 14);
+  }
+}
+
+// ---------- Fondo: universo (nebulosa, estrellas fijas y estrellas que vienen hacia ti) ----------
+const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+function rng(seed) { // aleatorio con semilla: la nebulosa sale igual en cada arranque
+  return () => {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+let nebula = null, dust = [], flow = [];
+function spawnStar(anyDepth) {
+  const z = anyDepth ? .15 + Math.random() * .85 : 1, k = Math.max(W, H) * .5;
+  return { x: (Math.random() * W - W / 2) / k * z, y: (Math.random() * H - H * .38) / k * z, z };
+}
+function buildSky() {
+  nebula = document.createElement("canvas");
+  nebula.width = Math.max(1, W >> 1); nebula.height = Math.max(1, H >> 1); // a media resolución: es difusa
+  const n = nebula.getContext("2d"), r = rng(7), w = nebula.width, h = nebula.height;
+  const tints = [[70, 40, 160], [30, 70, 170], [150, 50, 140], [40, 110, 160], [100, 40, 170]];
+  for (let i = 0; i < 10; i++) {
+    const x = r() * w, y = r() * h, rad = (.2 + r() * .4) * Math.max(w, h), c = tints[i % tints.length];
+    const g = n.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, `rgba(${c},${.05 + r() * .08})`);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    n.fillStyle = g; n.fillRect(0, 0, w, h);
+  }
+  const d = rng(11);
+  dust = Array.from({ length: Math.round(W * H / 3200) }, () => ({
+    x: d() * W, y: d() * H, s: d() < .07 ? 1.7 : .5 + d() * .8, a: .25 + d() * .6, f: .4 + d() * 2.4, p: d() * TAU,
+  }));
+  flow = Array.from({ length: 240 }, () => spawnStar(true));
+}
+addEventListener("resize", buildSky);
+buildSky();
+
+function drawSky(t, dt) {
+  ctx.drawImage(nebula, 0, 0, W, H);
+  for (const s of dust) {
+    ctx.fillStyle = `rgba(220,230,255,${s.a * (.55 + .45 * Math.sin(t * s.f + s.p))})`;
+    ctx.fillRect(s.x, s.y, s.s, s.s);
+  }
+  // Al pensar, las estrellas aceleran como en un salto al hiperespacio.
+  const speed = .02 + weight.thinking * .4 + weight.speaking * .05, k = Math.max(W, H) * .5, ox = W / 2, oy = H * .38;
+  ctx.lineCap = "round";
+  for (let i = 0; i < flow.length; i++) {
+    const s = flow[i];
+    s.z -= dt * speed;
+    const x = ox + s.x / s.z * k, y = oy + s.y / s.z * k;
+    if (s.z <= .03 || x < -40 || x > W + 40 || y < -40 || y > H + 40) { flow[i] = spawnStar(false); continue; }
+    const a = Math.min(1, (1 - s.z) * 1.4), size = (1 - s.z) * 2.2 + .3;
+    if (speed > .12) {
+      const back = s.z + speed * .05;
+      ctx.strokeStyle = `rgba(210,225,255,${a})`; ctx.lineWidth = size * .7;
+      ctx.beginPath(); ctx.moveTo(ox + s.x / back * k, oy + s.y / back * k); ctx.lineTo(x, y); ctx.stroke();
+    } else {
+      ctx.fillStyle = `rgba(225,235,255,${a})`; ctx.fillRect(x - size / 2, y - size / 2, size, size);
+    }
+  }
+}
+
+// ---------- La esfera: constelación (puntos unidos por líneas) con otra esfera dentro ----------
+function fibonacci(n) {
+  const pts = [], golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (i / (n - 1)) * 2, r = Math.sqrt(1 - y * y), a = golden * i;
+    pts.push([Math.cos(a) * r, y, Math.sin(a) * r]);
+  }
+  return pts;
+}
+const NET = fibonacci(300), INNER = fibonacci(320), EDGES = [];
+for (let i = 0; i < NET.length; i++) for (let j = i + 1; j < NET.length; j++) {
+  const a = NET[i], b = NET[j];
+  if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > .97) EDGES.push([i, j, Math.random() * TAU]); // vecinos cercanos
+}
+const NX = new Float32Array(NET.length), NY = new Float32Array(NET.length), ND = new Float32Array(NET.length);
+let spin = 0;
+
+function glowAt(x, y, radius, col, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  g.addColorStop(0, rgba(col, a)); g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g; ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+}
+
+function draw(t, dt) {
+  for (const k in weight) weight[k] += ((k === mode ? 1 : 0) - weight[k]) * Math.min(1, dt * 5);
+  const col = [0, 0, 0];
+  for (const k in weight) for (let i = 0; i < 3; i++) col[i] += COLORS[k][i] * weight[k];
+  const light = col.map((v) => v + (255 - v) * .5);
+  const cx = W / 2, cy = H * .38, S = Math.min(W, H) * .22;
+
+  ctx.fillStyle = "#03040a"; ctx.fillRect(0, 0, W, H);
+  drawSky(t, dt);
+  ctx.globalCompositeOperation = "lighter";
+  glowAt(cx, cy, S * 2.6, col, .14 + level * .25);
+
+  spin += dt * (.25 + weight.thinking * 2.2 + level * .8);
+  const tilt = .35 + Math.sin(t * .3) * .08;
+  const breath = 1 + Math.sin(t * 1.6) * .03 * (weight.idle + weight.muted);
+  let cs = Math.cos(spin * .8), ss = Math.sin(spin * .8), ct = Math.cos(tilt), st = Math.sin(tilt);
+  for (let i = 0; i < NET.length; i++) {
+    const [x, y, z] = NET[i], lat = Math.acos(y) / Math.PI;
+    const band = bins[Math.min(BINS - 1, Math.floor(lat * BINS * .6))];
+    const r = breath * (1 + band * .45 + level * .15) * (1 + weight.thinking * .06 * Math.sin(lat * 18 - t * 7));
+    const X = x * cs + z * ss, Z0 = -x * ss + z * cs, Y = y * ct - Z0 * st, Z = y * st + Z0 * ct;
+    const p = 2.6 / (2.6 - Z * r);
+    NX[i] = cx + X * r * S * p; NY[i] = cy + Y * r * S * p; ND[i] = (Z + 1) / 2;
+  }
+  // Líneas entre vecinos; pensando o hablando se encienden conexiones sueltas.
+  const active = weight.thinking + weight.speaking * .5;
+  ctx.lineWidth = 1;
+  for (const [i, j, ph] of EDGES) {
+    const flash = active * Math.pow(Math.max(0, Math.sin(t * 2.5 + ph * 5)), 16);
+    ctx.strokeStyle = rgba(flash > .2 ? light : col, .04 + Math.min(ND[i], ND[j]) * .3 + flash * .9);
+    ctx.beginPath(); ctx.moveTo(NX[i], NY[i]); ctx.lineTo(NX[j], NY[j]); ctx.stroke();
+  }
+  for (let i = 0; i < NET.length; i++) {
+    const size = 1.2 + ND[i] * 2.4;
+    ctx.fillStyle = rgba(col, .3 + ND[i] * .7);
+    ctx.fillRect(NX[i] - size / 2, NY[i] - size / 2, size, size);
+  }
+
+  // Esfera interior, más clara y girando al revés.
+  glowAt(cx, cy, S * .6, light, .3 + level * .3);
+  cs = Math.cos(-spin * 1.5); ss = Math.sin(-spin * 1.5); ct = Math.cos(tilt + .6); st = Math.sin(tilt + .6);
+  const ri = .45 * (1 + level * .2);
+  for (const [x, y, z] of INNER) {
+    const X = x * cs + z * ss, Z0 = -x * ss + z * cs, Y = y * ct - Z0 * st, Z = y * st + Z0 * ct;
+    const p = 2.6 / (2.6 - Z * ri), depth = (Z + 1) / 2, size = .6 + depth * 1.4;
+    ctx.fillStyle = rgba(light, .9 * (.2 + depth * .8));
+    ctx.fillRect(cx + X * ri * S * p - size / 2, cy + Y * ri * S * p - size / 2, size, size);
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000);
+  last = now;
+  sampleAudio(dt);
+  draw(now / 1000, dt);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- Reloj, telemetría y botones ----------
+const DAYS = ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"];
+const pad = (n) => String(n).padStart(2, "0");
+setInterval(() => {
+  const d = new Date();
+  $("clock").textContent = `${DAYS[d.getDay()]} ${pad(d.getDate())}/${pad(d.getMonth() + 1)} · ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}, 1000);
+
+const tierColor = (v, warn, hot) => (v >= hot ? "#ff5a6a" : v >= warn ? "#ffb547" : "var(--accent)");
+function metric(label, value, percent, color, sub) {
+  const box = document.createElement("div");
+  box.className = "metric";
+  const row = document.createElement("div");
+  row.className = "row";
+  const name = document.createElement("span");
+  name.textContent = label;
+  const val = document.createElement("b");
+  val.textContent = value;
+  row.append(name, val);
+  box.append(row);
+  if (percent !== null) {
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    const fill = document.createElement("i");
+    fill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+    fill.style.background = color;
+    bar.append(fill);
+    box.append(bar);
+  }
+  if (sub) {
+    const s = document.createElement("div");
+    s.className = "sub";
+    s.textContent = sub;
+    box.append(s);
+  }
+  return box;
+}
+
+async function refreshTelemetry() {
+  try {
+    const t = await api().telemetry();
+    const kb = t.net / 1024;
+    const net = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB/s` : `${Math.round(kb)} KB/s`;
+    const h = Math.floor(t.uptime / 3600), m = Math.floor(t.uptime % 3600 / 60);
+    const items = [
+      t.cpuTemp == null
+        ? metric("CPU", `${Math.round(t.cpu)} %`, t.cpu, tierColor(t.cpu, 60, 85), "Temp.: falta abrir los sensores")
+        : metric("CPU", `${Math.round(t.cpu)} % · ${Math.round(t.cpuTemp)} °C`, t.cpu, tierColor(t.cpuTemp, 70, 85), "Temperatura del procesador"),
+      metric("RAM", `${Math.round(t.ram)} %`, t.ram, tierColor(t.ram, 75, 90), `${t.ramUsedGb.toFixed(1)} de ${t.ramTotalGb.toFixed(1)} GB`),
+    ];
+    if (t.gpu) {
+      const g = t.gpu;
+      items.push(metric("GPU", `${Math.round(g.util)} % · ${Math.round(g.temp)} °C`, g.util, tierColor(g.temp, 70, 83),
+        `${g.name.replace("NVIDIA GeForce ", "")} · VRAM ${(g.memUsed / 1024).toFixed(1)}/${(g.memTotal / 1024).toFixed(1)} GB`));
+    }
+    for (const d of t.disks) {
+      items.push(metric(`DISCO ${d.name}`, `${Math.round(d.percent)} %`, d.percent, tierColor(d.percent, 80, 92),
+        `${Math.round(d.freeGb)} GB libres de ${Math.round(d.totalGb)}`));
+    }
+    items.push(metric("RED ↓", net, null, null, `PC encendido ${h}h ${pad(m)}m`));
+    $("metrics").replaceChildren(...items);
+  } catch (e) { /* la ventana se está cerrando */ }
+}
+// ---------- Lo que suena: Windows lo da cada 2 s y entre medias la barra avanza sola ----------
+const PLAY_ICON = '<svg viewBox="0 0 16 16"><path d="M4 2v12l10-6z"/></svg>';
+const PAUSE_ICON = '<svg viewBox="0 0 16 16"><path d="M4 2h3v12H4zM9 2h3v12H9z"/></svg>';
+const mmss = (s) => `${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
+let song = null, songAt = 0, songIcon = "";
+async function refreshMedia() {
+  try { song = await api().media(); } catch (e) { song = null; }
+  songAt = performance.now();
+  renderMedia();
+}
+function renderMedia() {
+  $("music").hidden = !song;
+  if (!song) return;
+  const pos = song.playing ? Math.min(song.duration || Infinity, song.position + (performance.now() - songAt) / 1000) : song.position;
+  $("m-app").textContent = `SONANDO · ${song.app.toUpperCase()}`;
+  $("m-title").textContent = song.title;
+  $("m-artist").textContent = song.artist;
+  $("m-bar").style.width = song.duration ? `${pos / song.duration * 100}%` : "0%";
+  $("m-time").textContent = song.duration ? `${mmss(pos)} / ${mmss(song.duration)}` : "";
+  const icon = song.playing ? PAUSE_ICON : PLAY_ICON;
+  if (icon !== songIcon) { $("m-play").innerHTML = icon; songIcon = icon; }
+}
+for (const [id, action] of [["m-prev", "anterior"], ["m-play", "pausa"], ["m-next", "siguiente"]]) {
+  $(id).addEventListener("click", async () => {
+    try { await api().media_press(action); } catch (e) { /* sin sesión de música */ }
+    setTimeout(refreshMedia, 400);
+  });
+}
+
+function layout() { document.body.classList.toggle("wide", innerWidth >= 1000); }
+addEventListener("resize", layout);
+layout();
+
+for (const id of ["micro", "voz"]) $(id).addEventListener("click", () => api() && api().press(id));
+$("stop").addEventListener("click", () => api() && api().press("callar"));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && api()) api().press("callar");
+  if (e.key === "F11" && api()) { e.preventDefault(); api().toggle_fullscreen(); }
+});
+$("full").addEventListener("click", () => api() && api().toggle_fullscreen());
+$("min").addEventListener("click", () => api() && api().minimize());
+$("close").addEventListener("click", () => api() && api().close());
+
+window.addEventListener("pywebviewready", async () => {
+  const snapshot = await api().snapshot();
+  if (snapshot) window.jarvis.update(snapshot);
+  pollMic();
+  refreshTelemetry();
+  setInterval(refreshTelemetry, 3000);
+  refreshMedia();
+  setInterval(refreshMedia, 2000);
+  setInterval(renderMedia, 500);
+});
+</script>
+</body>
+</html>

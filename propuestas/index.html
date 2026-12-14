@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis · Propuestas de interfaz</title>
+<style>
+  :root { --accent: #7fb8ff; --text: #eef6ff; --dim: rgba(238, 246, 255, .55); --font: "Segoe UI", system-ui, sans-serif; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: #000; color: var(--text); font-family: var(--font); }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #crt { position: fixed; inset: 0; pointer-events: none; display: none;
+    background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, .22) 0 1px, transparent 1px 3px),
+                radial-gradient(ellipse at center, transparent 50%, rgba(0, 0, 0, .7)); }
+  body[data-c="oscilo"] #crt { display: block; }
+
+  #info { position: fixed; top: 26px; left: 30px; max-width: 440px; pointer-events: none; }
+  #info .num { font-size: 12px; letter-spacing: .35em; color: var(--accent); }
+  #info h1 { font-size: 28px; font-weight: 300; margin: 8px 0; }
+  #info p { font-size: 13px; line-height: 1.55; color: var(--dim); }
+  #keys { position: fixed; top: 28px; right: 30px; text-align: right; font-size: 12px; color: var(--dim); line-height: 1.9; pointer-events: none; }
+  #keys b { color: var(--text); font-weight: 600; }
+
+  #stage { position: fixed; left: 0; right: 0; top: 68%; text-align: center; pointer-events: none; }
+  #state { font-size: 12px; letter-spacing: .5em; color: var(--accent); margin-bottom: 16px; }
+  #cap-user { font-size: 15px; color: var(--dim); font-style: italic; min-height: 22px; padding: 0 24px; }
+  #cap-jarvis { font-size: 21px; font-weight: 300; max-width: 780px; margin: 10px auto 0; line-height: 1.45; min-height: 60px; padding: 0 24px; }
+
+  #actions { position: fixed; bottom: 78px; left: 0; right: 0; display: flex; justify-content: center; gap: 10px; }
+  .action { padding: 11px 22px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent); background: rgba(0, 0, 0, .4); font: 600 13px var(--font); cursor: pointer; }
+  .action:hover { background: rgba(255, 255, 255, .06); }
+  .action.on { background: var(--accent); color: #000; }
+  .action:disabled { opacity: .4; cursor: default; }
+  #bar { position: fixed; bottom: 24px; left: 0; right: 0; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; padding: 0 16px; }
+  #bar button { background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .14); color: var(--dim); padding: 8px 16px; border-radius: 999px; font: 13px var(--font); cursor: pointer; }
+  #bar button:hover { color: var(--text); }
+  #bar button.active { color: #000; background: var(--accent); border-color: var(--accent); }
+
+  body.mono #state, body.mono #cap-user, body.mono #cap-jarvis, body.mono #info h1 { font-family: Consolas, "Courier New", monospace; }
+  body.mono #cap-jarvis { font-size: 18px; }
+  body[data-c="oscilo"] #cap-user::before { content: "> "; }
+  body[data-c="oscilo"] #cap-jarvis { color: #8dffb0; text-shadow: 0 0 8px rgba(77, 255, 138, .6); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="crt"></div>
+
+<div id="info"><div class="num" id="num"></div><h1 id="name"></h1><p id="desc"></p></div>
+<div id="keys"><b>1-5</b> cambiar diseño · <b>Espacio</b> probar · <b>M</b> micrófono<br><span id="voice-name">Buscando voz en español…</span></div>
+
+<div id="stage">
+  <div id="state">EN ESPERA</div>
+  <div id="cap-user"></div>
+  <div id="cap-jarvis"></div>
+</div>
+<div id="actions">
+  <button class="action" id="mic">Activar micrófono</button>
+  <button class="action" id="demo">▶ Probar conversación</button>
+</div>
+<nav id="bar"></nav>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const canvas = $("c"), ctx = canvas.getContext("2d");
+const TAU = Math.PI * 2;
+let W = 0, H = 0;
+function resize() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+}
+addEventListener("resize", resize);
+resize();
+
+// ---------- Estado: cada diseño mezcla colores según el peso de cada estado ----------
+const LABELS = { idle: "EN ESPERA", listening: "ESCUCHANDO", thinking: "PENSANDO", speaking: "HABLANDO" };
+let state = "idle";
+const weight = { idle: 1, listening: 0, thinking: 0, speaking: 0 };
+function setState(next) { state = next; $("state").textContent = LABELS[next]; }
+function updateWeights(dt) { for (const k in weight) weight[k] += ((k === state ? 1 : 0) - weight[k]) * Math.min(1, dt * 5); }
+function blend(colors) {
+  const out = [0, 0, 0];
+  for (const k in weight) for (let i = 0; i < 3; i++) out[i] += colors[k][i] * weight[k];
+  return out;
+}
+const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- Audio: micrófono real, o voz simulada mientras Jarvis habla ----------
+const BINS = 64, WAVE = 256;
+const audio = { level: 0, bins: new Float32Array(BINS), wave: new Float32Array(WAVE) };
+let analyser = null, freq = null, wave = null, speakEnv = 0, userEnv = 0, userTalking = false;
+
+async function enableMic() {
+  if (analyser) return;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const ac = new AudioContext();
+    analyser = ac.createAnalyser();
+    analyser.fftSize = 1024;
+    analyser.smoothingTimeConstant = .7;
+    ac.createMediaStreamSource(stream).connect(analyser);
+    freq = new Uint8Array(analyser.frequencyBinCount);
+    wave = new Uint8Array(analyser.fftSize);
+    $("mic").classList.add("on");
+    $("mic").textContent = "● Micrófono activo";
+  } catch (e) {
+    $("mic").textContent = "Micrófono no disponible";
+  }
+}
+
+function sampleAudio(t, dt) {
+  const target = new Float32Array(BINS);
+  let level = 0;
+  const synthetic = state === "speaking" || (state === "listening" && userTalking && !analyser);
+  if (synthetic) {
+    if (Math.random() < dt * 7) {  // sílabas: golpes de energía al azar
+      if (state === "speaking") speakEnv = Math.max(speakEnv, .5 + Math.random() * .5);
+      else userEnv = Math.max(userEnv, .4 + Math.random() * .5);
+    }
+    const env = state === "speaking" ? speakEnv : userEnv;
+    level = env;
+    for (let i = 0; i < BINS; i++) target[i] = env * (Math.exp(-i / 16) * .85 + .15) * (.5 + .5 * Math.random());
+    for (let i = 0; i < WAVE; i++) {
+      const x = i / WAVE;
+      audio.wave[i] = env * (Math.sin(x * 40 + t * 30) * .5 + Math.sin(x * 97 + t * 41) * .3 + Math.sin(x * 13 - t * 9) * .2) * Math.sin(Math.PI * x);
+    }
+  } else if (analyser && state !== "thinking") {
+    analyser.getByteFrequencyData(freq);
+    analyser.getByteTimeDomainData(wave);
+    let sum = 0;
+    for (let i = 0; i < wave.length; i++) { const v = (wave[i] - 128) / 128; sum += v * v; }
+    level = Math.min(1, Math.sqrt(sum / wave.length) * 5);
+    const n = freq.length * .7;
+    for (let i = 0; i < BINS; i++) {  // bandas logarítmicas: más detalle en graves y voz
+      const a = Math.floor(Math.pow(i / BINS, 2) * n), b = Math.max(a + 1, Math.floor(Math.pow((i + 1) / BINS, 2) * n));
+      let m = 0;
+      for (let j = a; j < b; j++) m = Math.max(m, freq[j]);
+      target[i] = m / 255;
+    }
+    for (let i = 0; i < WAVE; i++) audio.wave[i] = (wave[Math.floor(i * wave.length / WAVE)] - 128) / 128 * 1.6;
+    if (state === "idle") level *= .6;
+  } else {
+    for (let i = 0; i < WAVE; i++) audio.wave[i] *= .85;
+  }
+  audio.level += (level - audio.level) * Math.min(1, dt * 12);
+  for (let i = 0; i < BINS; i++) audio.bins[i] += (target[i] - audio.bins[i]) * Math.min(1, dt * 14);
+  speakEnv *= Math.pow(.03, dt);
+  userEnv *= Math.pow(.03, dt);
+}
+
+// ---------- Voz de Jarvis (la del navegador; en Edge hay voces neuronales) ----------
+let voice = null;
+function pickVoice() {
+  const voices = speechSynthesis.getVoices().filter((v) => (v.lang || "").toLowerCase().startsWith("es"));
+  for (const name of ["Alvaro", "Jorge", "Dario", "Tomas", "Gonzalo", "Natural", "Online"]) {
+    const found = voices.find((v) => v.name.includes(name));
+    if (found) return found;
+  }
+  return voices[0] || null;
+}
+function refreshVoice() {
+  voice = pickVoice();
+  $("voice-name").textContent = voice ? `Voz: ${voice.name}` : "Sin voz en español en este navegador";
+}
+if ("speechSynthesis" in window) { speechSynthesis.onvoiceschanged = refreshVoice; refreshVoice(); }
+
+function typeOut(el, text, ms) {
+  return new Promise((resolve) => {
+    const start = performance.now();
+    const step = () => {
+      const k = Math.min(1, (performance.now() - start) / ms);
+      el.textContent = text.slice(0, Math.ceil(text.length * k));
+      k < 1 ? requestAnimationFrame(step) : resolve();
+    };
+    step();
+  });
+}
+
+function speak(text) {
+  const el = $("cap-jarvis");
+  el.textContent = "";
+  if (!("speechSynthesis" in window)) return typeOut(el, text, text.length * 60);
+  return new Promise((resolve) => {
+    let done = false, boundary = false;
+    const finish = () => { if (!done) { done = true; el.textContent = text; resolve(); } };
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "es-ES";
+    if (voice) u.voice = voice;
+    u.rate = 1.03;
+    u.pitch = .95;
+    u.onboundary = (e) => {
+      boundary = true;
+      speakEnv = .95;
+      const end = text.indexOf(" ", e.charIndex + 1);
+      el.textContent = text.slice(0, end < 0 ? text.length : end);
+    };
+    u.onend = finish;
+    u.onerror = finish;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+    setTimeout(() => { if (!boundary && !done) typeOut(el, text, text.length * 60); }, 800);
+    setTimeout(finish, text.length * 130 + 4000);  // por si el navegador nunca avisa del final
+  });
+}
+
+const SCRIPT = [
+  { user: "Jarvis, ¿qué tiempo hace mañana en Madrid?",
+    reply: "Mañana en Madrid tendremos diecinueve grados y sol casi todo el día. Buen plan para salir, aunque refrescará por la noche." },
+  { user: "Jarvis, recuérdame en veinte minutos sacar la ropa.",
+    reply: "Hecho. Te aviso a las seis y diez para que saques la ropa de la lavadora." },
+  { user: "Jarvis, sube el volumen y abre Discord.",
+    reply: "Volumen al setenta por ciento. Abriendo Discord." },
+];
+let turn = 0, running = false;
+async function demo() {
+  if (running) return;
+  running = true;
+  $("demo").disabled = true;
+  const { user, reply } = SCRIPT[turn++ % SCRIPT.length];
+  $("cap-user").textContent = "";
+  $("cap-jarvis").textContent = "";
+  setState("listening");
+  userTalking = true;
+  await typeOut($("cap-user"), user, 2300);
+  userTalking = false;
+  await sleep(350);
+  setState("thinking");
+  await sleep(1700);
+  setState("speaking");
+  await speak(reply);
+  await sleep(300);
+  setState("idle");
+  running = false;
+  $("demo").disabled = false;
+}
+
+// ---------- Diseño 1: núcleo de partículas ----------
+const SPHERE = (() => {
+  const pts = [], n = 1500, golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (i / (n - 1)) * 2, r = Math.sqrt(1 - y * y), a = golden * i;
+    pts.push([Math.cos(a) * r, y, Math.sin(a) * r]);
+  }
+  return pts;
+})();
+let sphereSpin = 0;
+function drawParticles(t, dt) {
+  const cx = W / 2, cy = H * .38, S = Math.min(W, H) * .17;
+  const col = blend({ idle: [90, 140, 255], listening: [60, 235, 255], thinking: [190, 110, 255], speaking: [170, 225, 255] });
+  ctx.fillStyle = "#03040a"; ctx.fillRect(0, 0, W, H);
+  const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, S * 2.6);
+  glow.addColorStop(0, rgba(col, .16 + audio.level * .25));
+  glow.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+
+  sphereSpin += dt * (.25 + weight.thinking * 2.2 + audio.level * .8);
+  const tilt = .35 + Math.sin(t * .3) * .08;
+  const cy1 = Math.cos(sphereSpin), sy1 = Math.sin(sphereSpin), cx1 = Math.cos(tilt), sx1 = Math.sin(tilt);
+  const breath = 1 + Math.sin(t * 1.6) * .03 * weight.idle;
+  ctx.globalCompositeOperation = "lighter";
+  for (const [x, y, z] of SPHERE) {
+    const lat = Math.acos(y) / Math.PI;
+    const band = audio.bins[Math.min(BINS - 1, Math.floor(lat * BINS * .6))];
+    const r = breath * (1 + band * .45 + audio.level * .15) * (1 + weight.thinking * .08 * Math.sin(lat * 18 - t * 7));
+    const X = x * cy1 + z * sy1, Z0 = -x * sy1 + z * cy1;
+    const Y = y * cx1 - Z0 * sx1, Z = y * sx1 + Z0 * cx1;
+    const p = 2.6 / (2.6 - Z * r), depth = (Z + 1) / 2, size = .8 + depth * 1.6 + band * 1.5;
+    ctx.fillStyle = rgba(col, .15 + depth * .55 + band * .3);
+    ctx.fillRect(cx + X * r * S * p - size / 2, cy + Y * r * S * p - size / 2, size, size);
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+
+// ---------- Diseño 2: ondas de voz ----------
+const RIBBONS = [
+  { c: [0, 200, 255], f: 1.6, s: 1.3, o: 0 }, { c: [255, 80, 200], f: 2.3, s: -1.1, o: 1.7 },
+  { c: [120, 90, 255], f: 1.2, s: .8, o: 3.1 }, { c: [0, 255, 170], f: 2.9, s: 1.7, o: 4.4 },
+  { c: [255, 170, 60], f: 3.6, s: -2.1, o: 5.6 },
+];
+function drawRibbons(t) {
+  const cy = H * .4;
+  ctx.fillStyle = "#020208"; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = "rgba(255,255,255,.1)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(W * .1, cy); ctx.lineTo(W * .9, cy); ctx.stroke();
+  ctx.globalCompositeOperation = "lighter";
+  RIBBONS.forEach((L, k) => {
+    const band = audio.bins[4 + k * 6];
+    const amp = H * .012 * (1 + weight.thinking * .6) + H * .2 * (audio.level * .6 + band * .6) * (.6 + .4 * Math.sin(t * L.s * .7 + L.o));
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 4) {
+      const u = x / W, env = Math.pow(Math.sin(Math.PI * u), 2.2);
+      const y = cy + Math.sin(u * TAU * L.f + t * L.s * 2 + L.o) * amp * env;
+      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = rgba(L.c, .9); ctx.lineWidth = 2;
+    ctx.shadowBlur = 18; ctx.shadowColor = rgba(L.c, 1);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.lineTo(W, cy); ctx.lineTo(0, cy); ctx.closePath();
+    ctx.fillStyle = rgba(L.c, .06); ctx.fill();
+  });
+  if (weight.thinking > .02) {  // una chispa recorre la línea mientras piensa
+    const x = W * (.15 + .7 * (.5 - .5 * Math.cos((t * .6 % 1) * TAU)));
+    const g = ctx.createRadialGradient(x, cy, 0, x, cy, 70);
+    g.addColorStop(0, `rgba(255,255,255,${.9 * weight.thinking})`);
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g; ctx.fillRect(x - 70, cy - 70, 140, 140);
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+
+// ---------- Diseño 3: HUD holográfico ----------
+let holoA = 0, holoB = 0;
+function drawHolo(t, dt) {
+  const cx = W / 2, cy = H * .38, R = Math.min(W, H) * .18;
+  const col = blend({ idle: [60, 220, 255], listening: [90, 255, 215], thinking: [255, 170, 40], speaking: [80, 235, 255] });
+  ctx.fillStyle = "#01080c"; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = rgba(col, .045); ctx.lineWidth = 1;
+  for (let x = (W / 2) % 40; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = (H * .38) % 40; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+  holoA += dt * (.12 + weight.thinking * 1.2);
+  holoB -= dt * (.22 + weight.thinking * 1.6);
+  ctx.save(); ctx.translate(cx, cy);
+
+  // barrido de radar
+  const sweep = ctx.createConicGradient ? ctx.createConicGradient(t * 1.2, 0, 0) : null;
+  if (sweep) {
+    sweep.addColorStop(0, rgba(col, .16)); sweep.addColorStop(.08, rgba(col, 0)); sweep.addColorStop(1, rgba(col, 0));
+    ctx.fillStyle = sweep; ctx.beginPath(); ctx.arc(0, 0, R * 1.3, 0, TAU); ctx.fill();
+  }
+  // marcas y grados
+  ctx.font = "10px Consolas, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  for (let i = 0; i < 120; i++) {
+    const a = i / 120 * TAU + holoA, long = i % 10 === 0;
+    ctx.strokeStyle = rgba(col, long ? .8 : .35); ctx.lineWidth = long ? 1.5 : 1;
+    const r0 = R * (long ? 1.25 : 1.28), r1 = R * 1.32;
+    ctx.beginPath(); ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1); ctx.stroke();
+    if (long) { ctx.fillStyle = rgba(col, .6); ctx.fillText(String(i * 3).padStart(3, "0"), Math.cos(a) * R * 1.42, Math.sin(a) * R * 1.42); }
+  }
+  // arcos segmentados
+  ctx.shadowBlur = 12; ctx.shadowColor = rgba(col, .9); ctx.strokeStyle = rgba(col, .85); ctx.lineWidth = 3;
+  for (const [a0, a1] of [[0, .9], [1.3, 1.6], [2.1, 3.3], [3.7, 4.1], [4.5, 5.9]]) {
+    ctx.beginPath(); ctx.arc(0, 0, R * 1.14, a0 + holoB, a1 + holoB); ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+  // espectro circular (espejado: graves arriba y abajo)
+  for (let i = 0; i < 128; i++) {
+    const a = i / 128 * TAU - Math.PI / 2, k = i < 64 ? i : 127 - i, v = audio.bins[k];
+    const r0 = R * .78, len = 2 + v * R * .3 + (state === "idle" ? Math.sin(t * 2 + i * .3) * 1.5 + 1.5 : 0);
+    ctx.strokeStyle = rgba(mix(col, [255, 255, 255], v * .5), .35 + v * .65); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); ctx.lineTo(Math.cos(a) * (r0 + len), Math.sin(a) * (r0 + len)); ctx.stroke();
+  }
+  ctx.strokeStyle = rgba(col, .4); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(0, 0, R * .72, 0, TAU); ctx.stroke();
+  ctx.setLineDash([3, 7]); ctx.beginPath(); ctx.arc(0, 0, R * .6, holoA * 2, holoA * 2 + TAU); ctx.stroke(); ctx.setLineDash([]);
+  // núcleo con lectura numérica
+  const core = ctx.createRadialGradient(0, 0, 0, 0, 0, R * .5);
+  core.addColorStop(0, rgba(col, .35 + audio.level * .4)); core.addColorStop(1, rgba(col, 0));
+  ctx.fillStyle = core; ctx.beginPath(); ctx.arc(0, 0, R * .5, 0, TAU); ctx.fill();
+  ctx.fillStyle = rgba(mix(col, [255, 255, 255], .6), .95);
+  ctx.font = `300 ${Math.round(R * .26)}px Consolas, monospace`;
+  ctx.fillText(String(Math.round(audio.level * 100)).padStart(3, "0"), 0, -R * .02);
+  ctx.font = "10px Consolas, monospace"; ctx.fillStyle = rgba(col, .7);
+  ctx.fillText("NIVEL DE VOZ", 0, R * .2);
+  ctx.restore();
+
+  // paneles de esquina
+  const meter = (v) => "▮".repeat(Math.round(v * 12)).padEnd(12, "▯");
+  ctx.font = "11px Consolas, monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillStyle = rgba(col, .75);
+  const left = [`SISTEMA ········ EN LÍNEA`, `ENTRADA ········ ${analyser ? "MICRÓFONO" : "SIMULADA"}`, `NIVEL   ${meter(audio.level)}`, `GRAVES  ${meter(audio.bins[3])}`, `VOZ     ${meter(audio.bins[14])}`];
+  left.forEach((line, i) => ctx.fillText(line, 30, H * .62 + i * 17));
+  ctx.textAlign = "right";
+  const now = new Date();
+  const right = [`${now.toLocaleTimeString("es-ES")}`, `ESTADO ${LABELS[state]}`, `CEREBRO CLAUDE OPUS 5.5`, `ENLACE ${(40 + Math.sin(t) * 3).toFixed(1)} ms`];
+  right.forEach((line, i) => ctx.fillText(line, W - 30, H * .62 + i * 17));
+  // línea de escaneo
+  const sy = (t * 60) % H;
+  ctx.fillStyle = rgba(col, .05); ctx.fillRect(0, sy, W, 2);
+}
+
+// ---------- Diseño 4: orbe líquido ----------
+const LAYERS = [
+  { a: [255, 90, 180], b: [120, 80, 255], ph: 0, sp: 1 },
+  { a: [80, 200, 255], b: [140, 90, 255], ph: 2.1, sp: -1.3 },
+  { a: [255, 180, 120], b: [255, 80, 160], ph: 4.2, sp: .8 },
+];
+function drawLiquid(t) {
+  const cx = W / 2, cy = H * .38, R = Math.min(W, H) * .17;
+  const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * .7);
+  bg.addColorStop(0, "#1a0b2e"); bg.addColorStop(1, "#05020b");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = "screen";
+  LAYERS.forEach((L, k) => {
+    let c1 = mix(L.a, [255, 200, 80], weight.thinking * .6), c2 = mix(L.b, [255, 120, 60], weight.thinking * .5);
+    c1 = mix(c1, [80, 235, 255], weight.listening * .45);
+    ctx.beginPath();
+    for (let i = 0; i <= 120; i++) {
+      const a = i / 120 * TAU;
+      const band = audio.bins[Math.floor(Math.abs(Math.sin(a * 1.5 + L.ph)) * 24)];
+      let r = R * (1 + .06 * Math.sin(3 * a + t * L.sp * 1.3 + L.ph) + .05 * Math.sin(5 * a - t * L.sp * 1.7 + L.ph * 1.3) + .03 * Math.sin(2 * a + t * .9 + L.ph));
+      r += R * (audio.level * .18 + band * .25);
+      r *= 1 + weight.thinking * .06 * Math.sin(t * 4 + k * 2);
+      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r * .96;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    const ang = t * .4 + k * 2;
+    const g = ctx.createLinearGradient(cx + Math.cos(ang) * R, cy + Math.sin(ang) * R, cx - Math.cos(ang) * R, cy - Math.sin(ang) * R);
+    g.addColorStop(0, rgba(c1, .62)); g.addColorStop(1, rgba(c2, .5));
+    ctx.fillStyle = g; ctx.shadowBlur = 50; ctx.shadowColor = rgba(c1, .55);
+    ctx.fill();
+  });
+  ctx.shadowBlur = 0;
+  const shine = ctx.createRadialGradient(cx - R * .35, cy - R * .4, 0, cx - R * .35, cy - R * .4, R * .7);
+  shine.addColorStop(0, "rgba(255,255,255,.22)"); shine.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = shine; ctx.beginPath(); ctx.arc(cx, cy, R * 1.3, 0, TAU); ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
+}
+
+// ---------- Diseño 5: osciloscopio retro ----------
+function drawScope(t) {
+  ctx.fillStyle = "rgba(0,8,3,.25)"; ctx.fillRect(0, 0, W, H);  // persistencia del fósforo
+  const gw = Math.min(W * .6, H * .95), gh = Math.min(gw * .45, H * .36), gx = (W - gw) / 2, cy = H * .42, gy = cy - gh / 2;
+  ctx.strokeStyle = "rgba(77,255,138,.08)"; ctx.lineWidth = 1;
+  for (let i = 0; i <= 10; i++) { const x = gx + gw * i / 10; ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x, gy + gh); ctx.stroke(); }
+  for (let i = 0; i <= 8; i++) { const y = gy + gh * i / 8; ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx + gw, y); ctx.stroke(); }
+  ctx.strokeStyle = "rgba(77,255,138,.2)";
+  ctx.beginPath(); ctx.moveTo(gx, cy); ctx.lineTo(gx + gw, cy); ctx.moveTo(W / 2, gy); ctx.lineTo(W / 2, gy + gh); ctx.stroke();
+
+  ctx.strokeStyle = "rgba(140,255,175,.95)"; ctx.lineWidth = 2;
+  ctx.shadowBlur = 14; ctx.shadowColor = "#3dff7a";
+  ctx.beginPath();
+  if (weight.thinking > .5) {  // pensando: figura de Lissajous
+    for (let i = 0; i <= 700; i++) {
+      const s = i / 700 * TAU, x = W / 2 + Math.sin(3 * s + t * 1.3) * gw * .28, y = cy + Math.sin(4 * s + t * .9) * gh * .4;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+  } else {
+    for (let i = 0; i < WAVE; i++) {
+      const x = gx + i / (WAVE - 1) * gw;
+      const y = cy - audio.wave[i] * gh * .45 + Math.sin(i * .7 + t * 20) * .6;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  ctx.font = "12px Consolas, monospace"; ctx.fillStyle = "rgba(120,255,160,.8)"; ctx.textBaseline = "bottom";
+  ctx.textAlign = "left"; ctx.fillText(`CH1  ${analyser ? "MICRÓFONO" : "VOZ SIMULADA"}  10 ms/div`, gx, gy - 8);
+  ctx.textAlign = "right"; ctx.fillText("JARVIS · OSC-1", gx + gw, gy - 8);
+  ctx.textBaseline = "top"; ctx.textAlign = "left";
+  ctx.fillText(`NIVEL ${"█".repeat(Math.round(audio.level * 20)).padEnd(20, "·")}`, gx, gy + gh + 8);
+  ctx.textAlign = "right"; ctx.fillText(LABELS[state], gx + gw, gy + gh + 8);
+}
+
+// ---------- Galería ----------
+const CONCEPTS = [
+  { key: "particulas", name: "Núcleo de partículas", accent: "#8ab8ff", draw: drawParticles,
+    desc: "Una esfera de 1.500 puntos de luz. Respira en espera, se agita con tu voz, gira deprisa mientras piensa y late con cada palabra que dice." },
+  { key: "ondas", name: "Ondas de voz", accent: "#ff7ad9", draw: drawRibbons,
+    desc: "Cinco cintas de luz que se cruzan en el centro. Casi planas en espera, crecen con tu voz y con la suya; al pensar, una chispa recorre la línea." },
+  { key: "holo", name: "HUD holográfico", accent: "#4ff0ff", mono: true, draw: drawHolo,
+    desc: "Pantalla completa de película: anillos con grados, un espectro circular con las frecuencias reales de tu voz, radar y datos en los lados. Ámbar cuando piensa." },
+  { key: "liquido", name: "Orbe líquido", accent: "#d39cff", draw: drawLiquid,
+    desc: "Una gota de luz de tres capas que se deforma como un líquido. Suave y moderna: se estira con la voz y se vuelve cálida mientras piensa." },
+  { key: "oscilo", name: "Osciloscopio retro", accent: "#4dff8a", mono: true, draw: drawScope,
+    desc: "Fósforo verde de laboratorio: la línea dibuja la forma real de tu voz y deja estela; al pensar traza figuras de Lissajous. Subtítulos de terminal." },
+];
+let concept = CONCEPTS[0];
+CONCEPTS.forEach((c, i) => {
+  const b = document.createElement("button");
+  b.textContent = `${i + 1} · ${c.name}`;
+  b.onclick = () => select(i);
+  $("bar").append(b);
+});
+function select(i) {
+  concept = CONCEPTS[i];
+  document.body.dataset.c = concept.key;
+  document.body.classList.toggle("mono", !!concept.mono);
+  document.documentElement.style.setProperty("--accent", concept.accent);
+  $("num").textContent = `DISEÑO ${i + 1} DE ${CONCEPTS.length}`;
+  $("name").textContent = concept.name;
+  $("desc").textContent = concept.desc;
+  [...$("bar").children].forEach((b, k) => b.classList.toggle("active", k === i));
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+}
+select(0);
+
+$("mic").onclick = enableMic;
+$("demo").onclick = demo;
+addEventListener("keydown", (e) => {
+  if (e.key >= "1" && e.key <= String(CONCEPTS.length)) select(Number(e.key) - 1);
+  else if (e.key === "ArrowRight") select((CONCEPTS.indexOf(concept) + 1) % CONCEPTS.length);
+  else if (e.key === "ArrowLeft") select((CONCEPTS.indexOf(concept) + CONCEPTS.length - 1) % CONCEPTS.length);
+  else if (e.code === "Space") { e.preventDefault(); demo(); }
+  else if (e.key.toLowerCase() === "m") enableMic();
+});
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000);
+  last = now;
+  const t = now / 1000;
+  updateWeights(dt);
+  sampleAudio(t, dt);
+  concept.draw(t, dt);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

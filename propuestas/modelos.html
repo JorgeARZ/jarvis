@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis · Modelos</title>
+<style>
+  :root { --accent: rgb(90, 140, 255); --text: #eef6ff; --dim: rgba(238, 246, 255, .55); --line: rgba(138, 184, 255, .16);
+          --font: "Segoe UI", system-ui, sans-serif; --mono: Consolas, "Courier New", monospace; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: #02030a; color: var(--text); font-family: var(--font); user-select: none; }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  header { position: fixed; top: 0; left: 0; right: 0; height: 44px; display: flex; align-items: center; gap: 16px; padding-left: 20px; z-index: 3; }
+  .logo { font-size: 13px; font-weight: 600; letter-spacing: .5em; color: var(--accent); }
+  .clock { margin-left: auto; font-size: 12px; color: var(--dim); letter-spacing: .08em; }
+  .winbtn { width: 46px; height: 44px; display: grid; place-items: center; color: var(--dim); }
+
+  /* Controles de la vista previa: no forman parte del diseño */
+  #dock { position: fixed; top: 48px; left: 50%; transform: translateX(-50%); z-index: 4; display: flex; flex-wrap: wrap; justify-content: center;
+          align-items: center; gap: 8px 16px; padding: 9px 14px; border-radius: 16px; background: rgba(8, 11, 24, .78);
+          border: 1px solid var(--line); backdrop-filter: blur(8px); width: max-content; max-width: calc(100% - 32px); }
+  body.wide #dock { max-width: calc(100% - 680px); }
+  .grp { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .grp > span { font-size: 10px; letter-spacing: .25em; color: var(--dim); margin-right: 2px; }
+  .chip { padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .04);
+          color: var(--dim); font: 600 12px var(--font); cursor: pointer; }
+  .chip:hover { color: var(--text); }
+  .chip.on { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .sw { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+  .sw.on { border-color: #fff; }
+  .tag { font-size: 10px; letter-spacing: .3em; color: #02030a; background: var(--accent); padding: 4px 8px; border-radius: 6px; font-weight: 700; }
+  #desc { flex-basis: 100%; text-align: center; font-size: 12px; color: var(--dim); }
+  #desc b { color: var(--text); font-weight: 600; }
+
+  /* Paneles */
+  .panel { position: fixed; top: 60px; background: rgba(10, 14, 30, .55); border: 1px solid var(--line); border-radius: 14px; padding: 16px;
+           display: flex; flex-direction: column; gap: 14px; z-index: 2; backdrop-filter: blur(6px); }
+  #perf { left: 18px; width: 250px; max-height: calc(100% - 134px); overflow-y: auto; }
+  #chat { right: 18px; width: 300px; bottom: 74px; }
+  body:not(.wide) .panel { display: none; }
+  .ptitle { font-size: 11px; letter-spacing: .32em; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+  .small-btn { font: 600 10px var(--font); letter-spacing: .1em; color: var(--dim); border: 1px solid rgba(255, 255, 255, .14);
+               border-radius: 999px; padding: 3px 10px; background: transparent; cursor: pointer; }
+  .small-btn:hover { color: var(--text); }
+
+  .gauges { display: flex; justify-content: space-between; }
+  .gauge { width: 66px; text-align: center; }
+  .ring { position: relative; width: 66px; height: 66px; }
+  .ring svg { width: 66px; height: 66px; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 5; }
+  .ring .track { stroke: rgba(255, 255, 255, .07); }
+  .ring .val { stroke-linecap: round; stroke-dasharray: 169.65; transition: stroke-dashoffset .8s, stroke .8s; }
+  .ring .num { position: absolute; inset: 0; display: grid; place-content: center; font: 13px var(--mono); line-height: 1.2; }
+  .ring .num small { font-size: 10px; color: var(--dim); }
+  .gauge .lbl { font-size: 10px; letter-spacing: .2em; color: var(--dim); margin-top: 6px; }
+  .metric .row { display: flex; justify-content: space-between; font: 12px var(--mono); color: var(--dim); }
+  .metric .row b { color: var(--text); font-weight: normal; }
+  .bar { height: 4px; background: rgba(255, 255, 255, .07); border-radius: 2px; margin-top: 5px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .6s; }
+  .foot { font: 11px var(--mono); color: var(--dim); }
+
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: rgba(255, 255, 255, .03); }
+  .card .k { font-size: 10px; letter-spacing: .28em; color: var(--accent); margin-bottom: 8px; }
+  .song { font-size: 13px; }
+  .artist { font-size: 12px; color: var(--dim); margin-top: 2px; }
+  .ctrl { display: flex; gap: 18px; justify-content: center; margin-top: 10px; }
+  .ctrl svg { width: 16px; height: 16px; cursor: pointer; fill: var(--text); opacity: .8; }
+  .ctrl svg:hover { opacity: 1; }
+  .weather { display: flex; align-items: center; gap: 12px; }
+  .weather svg { width: 34px; height: 34px; }
+  .weather .deg { font-size: 26px; font-weight: 300; }
+  .weather .wdesc { font-size: 12px; color: var(--dim); line-height: 1.4; }
+
+  #bubbles { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; user-select: text; }
+  #bubbles::-webkit-scrollbar, #perf::-webkit-scrollbar { width: 4px; }
+  #bubbles::-webkit-scrollbar-thumb, #perf::-webkit-scrollbar-thumb { background: rgba(138, 184, 255, .3); border-radius: 2px; }
+  .bubble { padding: 8px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; max-width: 92%; animation: pop .25s ease-out; }
+  .bubble time { display: block; font-size: 10px; color: var(--dim); margin-top: 4px; letter-spacing: .05em; }
+  .bubble.you { align-self: flex-end; background: rgba(255, 255, 255, .07); border-bottom-right-radius: 3px; }
+  .bubble.you time { text-align: right; }
+  .bubble.jarvis { align-self: flex-start; background: color-mix(in srgb, var(--accent) 12%, transparent);
+                   border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); border-bottom-left-radius: 3px; }
+  .empty { font-size: 12px; color: var(--dim); }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px); } }
+
+  /* Centro: estado y subtítulos */
+  #stage { position: fixed; left: 0; right: 0; top: 72%; text-align: center; pointer-events: none; padding: 0 32px; z-index: 2; }
+  body.wide #stage { left: 290px; right: 340px; }
+  #state { font-size: 12px; letter-spacing: .55em; color: var(--accent); }
+  #sub-you { font-size: 15px; font-style: italic; color: var(--dim); min-height: 22px; margin-top: 14px; }
+  #sub-jarvis { font-size: 20px; font-weight: 300; line-height: 1.45; max-width: 720px; margin: 6px auto 0; min-height: 30px; text-shadow: 0 0 18px #000; }
+
+  footer { position: fixed; bottom: 18px; right: 22px; display: flex; gap: 8px; z-index: 2; }
+  .btn { padding: 8px 16px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent);
+         background: color-mix(in srgb, var(--accent) 10%, transparent); font: 600 12px var(--font); letter-spacing: .06em; }
+
+  /* Modo mini */
+  #desk, #miniLabel { display: none; position: fixed; z-index: 2; pointer-events: none; }
+  #desk { left: 0; right: 320px; top: 45%; text-align: center; font-size: 14px; color: rgba(238, 246, 255, .35); padding: 0 40px; line-height: 1.6; }
+  #miniLabel { right: 40px; bottom: 76px; width: 240px; text-align: center; font-size: 10px; letter-spacing: .45em; color: var(--accent); }
+  body.mini .panel, body.mini #stage, body.mini footer { display: none; }
+  body.mini .clock { visibility: hidden; }
+  body.mini #desk, body.mini #miniLabel { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<header>
+  <span class="logo">J A R V I S</span><span class="clock" id="clock"></span>
+  <span class="winbtn">⛶</span><span class="winbtn">—</span><span class="winbtn">✕</span>
+</header>
+
+<div id="dock">
+  <span class="tag">VISTA PREVIA</span>
+  <div class="grp" id="g-model"><span>MODELO</span></div>
+  <div class="grp" id="g-bg"><span>FONDO</span></div>
+  <div class="grp" id="g-theme"><span>COLOR</span></div>
+  <div class="grp" id="g-state"><span>ESTADO</span></div>
+  <div class="grp"><button class="chip" id="sim">▶ Simular charla</button><button class="chip" id="miniBtn">Modo mini</button></div>
+  <div id="desc"></div>
+</div>
+
+<aside class="panel" id="perf">
+  <div class="ptitle">RENDIMIENTO</div>
+  <div class="gauges" id="gauges"></div>
+  <div id="disks"></div>
+  <div class="foot" id="uptime"></div>
+  <div class="card">
+    <div class="k">SONANDO</div>
+    <div class="song" id="song">AURA</div><div class="artist" id="artist">Pablo Antonio x Yaluna</div>
+    <div class="bar"><i id="songbar" style="width: 30%"></i></div>
+    <div class="ctrl">
+      <svg viewBox="0 0 16 16"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg>
+      <svg viewBox="0 0 16 16" id="playpause"><path d="M4 2h3v12H4zM9 2h3v12H9z"/></svg>
+      <svg viewBox="0 0 16 16"><path d="M11 2h2v12h-2zM2 2v12l8-6z"/></svg>
+    </div>
+  </div>
+  <div class="card">
+    <div class="k">TIEMPO</div>
+    <div class="weather">
+      <svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.6" style="color: var(--accent)"><circle cx="17" cy="17" r="6"/><path d="M17 3v4M17 27v4M3 17h4M27 17h4M7 7l3 3M24 24l3 3M27 7l-3 3M10 24l-3 3"/></svg>
+      <div><div class="deg">19°</div><div class="wdesc">Despejado · máx 22° / mín 9°</div></div>
+    </div>
+  </div>
+</aside>
+
+<aside class="panel" id="chat">
+  <div class="ptitle">CONVERSACIÓN <button class="small-btn" id="clear">LIMPIAR</button></div>
+  <div id="bubbles"></div>
+</aside>
+
+<div id="stage">
+  <div id="state">EN ESPERA</div>
+  <div id="sub-you"></div>
+  <div id="sub-jarvis"></div>
+</div>
+
+<footer><span class="btn">VOZ · ON</span><span class="btn">MICRO · ON</span></footer>
+
+<div id="desk">Aquí estaría tu escritorio o VS Code.<br>En modo mini, Jarvis es una esfera pequeña siempre encima, en una esquina.</div>
+<div id="miniLabel"><span id="miniState">EN ESPERA</span></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const TAU = Math.PI * 2;
+addEventListener("error", (e) => {
+  const d = document.createElement("div");
+  d.style.cssText = "position:fixed;left:10px;bottom:10px;z-index:99;color:#f66;font:12px monospace;background:#000;padding:6px";
+  d.textContent = "Error: " + e.message;
+  document.body.append(d);
+});
+
+function rng(seed) {
+  return () => {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+const lighten = (c, k) => c.map((v) => v + (255 - v) * k);
+
+// ---------- Opciones ----------
+const THEMES = {
+  azul:  { idle: [90, 140, 255], listening: [60, 235, 255], thinking: [190, 110, 255], speaking: [170, 225, 255] },
+  ambar: { idle: [255, 165, 60], listening: [255, 215, 110], thinking: [255, 95, 70], speaking: [255, 205, 150] },
+  verde: { idle: [50, 215, 150], listening: [130, 255, 210], thinking: [40, 175, 255], speaking: [175, 255, 215] },
+  rosa:  { idle: [255, 95, 185], listening: [255, 165, 230], thinking: [165, 95, 255], speaking: [255, 195, 235] },
+};
+const LABELS = { idle: "EN ESPERA", listening: "TE ESCUCHO", thinking: "PENSANDO", speaking: "HABLANDO" };
+const STATE_NAMES = { idle: "Espera", listening: "Escucha", thinking: "Piensa", speaking: "Habla" };
+const MODELS = {
+  1: ["Universo", "una esfera de puntos con otra esfera dentro que gira al revés."],
+  2: ["Núcleo", "cada punto de la superficie lanza una línea hacia el centro y por ella bajan chispas hasta el núcleo."],
+  3: ["Constelación", "los puntos se unen con líneas como una red de estrellas; al pensar se encienden conexiones."],
+  4: ["Átomo", "esfera de alambre con un núcleo de puntos y tres órbitas alrededor."],
+  5: ["Capas", "tres esferas, una dentro de otra, cada una girando en un sentido distinto."],
+};
+const BGS = { universo: "Universo", estrellas: "Solo estrellas", negro: "Negro" };
+
+const params = new URLSearchParams(location.search);
+let model = Number(params.get("m")) in MODELS ? Number(params.get("m")) : 1;
+let theme = params.get("color") in THEMES ? params.get("color") : "azul";
+let bg = params.get("fondo") in BGS ? params.get("fondo") : "universo";
+let state = params.get("estado") in LABELS ? params.get("estado") : "idle";
+let mini = params.has("mini");
+const weight = Object.fromEntries(Object.keys(LABELS).map((k) => [k, k === state ? 1 : 0]));
+
+// ---------- Lienzo, nebulosa y estrellas ----------
+const canvas = $("c"), ctx = canvas.getContext("2d");
+let W = 0, H = 0, nebula = null, dust = [], flow = [];
+
+function buildNebula() {
+  nebula = document.createElement("canvas");
+  nebula.width = Math.max(1, W >> 1); nebula.height = Math.max(1, H >> 1); // a media resolución: es difusa
+  const n = nebula.getContext("2d"), r = rng(7), w = nebula.width, h = nebula.height;
+  const tints = [[70, 40, 160], [30, 70, 170], [150, 50, 140], [40, 110, 160], [100, 40, 170]];
+  for (let i = 0; i < 10; i++) {
+    const x = r() * w, y = r() * h, rad = (.2 + r() * .4) * Math.max(w, h), c = tints[i % tints.length];
+    const g = n.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, `rgba(${c},${.05 + r() * .08})`);
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    n.fillStyle = g; n.fillRect(0, 0, w, h);
+  }
+}
+function buildDust() {
+  const r = rng(11);
+  dust = Array.from({ length: Math.round(W * H / 3200) }, () => ({
+    x: r() * W, y: r() * H, s: r() < .07 ? 1.7 : .5 + r() * .8, a: .25 + r() * .6, f: .4 + r() * 2.4, p: r() * TAU,
+  }));
+}
+function spawn(anyDepth) {
+  const z = anyDepth ? .15 + Math.random() * .85 : 1, k = Math.max(W, H) * .5;
+  return { x: (Math.random() * W - W / 2) / k * z, y: (Math.random() * H - H * .42) / k * z, z };
+}
+function resize() {
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  document.body.classList.toggle("wide", W >= 1000);
+  buildNebula(); buildDust();
+  flow = Array.from({ length: 240 }, () => spawn(true));
+}
+addEventListener("resize", resize);
+resize();
+
+function drawStars(t, dt) {
+  if (bg === "negro") return;
+  if (bg === "universo") ctx.drawImage(nebula, 0, 0, W, H);
+  for (const s of dust) {
+    ctx.fillStyle = `rgba(220,230,255,${s.a * (.55 + .45 * Math.sin(t * s.f + s.p))})`;
+    ctx.fillRect(s.x, s.y, s.s, s.s);
+  }
+  // Estrellas que vienen hacia ti; al pensar, salto al hiperespacio.
+  const speed = .02 + weight.thinking * .4 + weight.speaking * .05, k = Math.max(W, H) * .5, ox = W / 2, oy = H * .42;
+  ctx.lineCap = "round";
+  for (let i = 0; i < flow.length; i++) {
+    const s = flow[i];
+    s.z -= dt * speed;
+    const x = ox + s.x / s.z * k, y = oy + s.y / s.z * k;
+    if (s.z <= .03 || x < -40 || x > W + 40 || y < -40 || y > H + 40) { flow[i] = spawn(false); continue; }
+    const a = Math.min(1, (1 - s.z) * 1.4), size = (1 - s.z) * 2.2 + .3;
+    if (speed > .12) {
+      const back = s.z + speed * .05;
+      ctx.strokeStyle = `rgba(210,225,255,${a})`; ctx.lineWidth = size * .7;
+      ctx.beginPath(); ctx.moveTo(ox + s.x / back * k, oy + s.y / back * k); ctx.lineTo(x, y); ctx.stroke();
+    } else {
+      ctx.fillStyle = `rgba(225,235,255,${a})`; ctx.fillRect(x - size / 2, y - size / 2, size, size);
+    }
+  }
+}
+
+// ---------- Audio simulado ----------
+let level = 0, speakEnv = 0, micSim = 0;
+const BINS = 64, bins = new Float32Array(BINS);
+function sampleAudio(t, dt) {
+  let target;
+  if (state === "speaking") {
+    if (Math.random() < dt * 7) speakEnv = Math.max(speakEnv, .5 + Math.random() * .5);
+    target = speakEnv;
+  } else if (state === "listening") {
+    if (Math.random() < dt * 5) micSim = .3 + Math.random() * .6;
+    micSim *= Math.pow(.2, dt);
+    target = micSim;
+  } else target = .03 + .02 * Math.sin(t * 1.3);
+  speakEnv *= Math.pow(.03, dt);
+  level += (target - level) * Math.min(1, dt * 12);
+  for (let i = 0; i < BINS; i++) {
+    const v = level * (Math.exp(-i / 16) * .85 + .15) * (.5 + .5 * Math.random());
+    bins[i] += (v - bins[i]) * Math.min(1, dt * 14);
+  }
+}
+const bandAt = (lat) => bins[Math.min(BINS - 1, (lat * BINS * .6) | 0)];
+
+// ---------- Geometría ----------
+function fib(n) {
+  const pts = [], g = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (i / (n - 1)) * 2, r = Math.sqrt(1 - y * y), a = g * i;
+    pts.push([Math.cos(a) * r, y, Math.sin(a) * r]);
+  }
+  return pts;
+}
+const OUTER = fib(1100), MID = fib(520), INNER = fib(320), CORE = fib(160), NET = fib(300);
+const SPOKES = fib(200).map((p) => [...p, Math.random(), .6 + Math.random() * .8]);
+const EDGES = [];
+for (let i = 0; i < NET.length; i++) for (let j = i + 1; j < NET.length; j++) {
+  const a = NET[i], b = NET[j];
+  if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > .97) EDGES.push([i, j, Math.random() * TAU]);
+}
+const NX = new Float32Array(NET.length), NY = new Float32Array(NET.length), ND = new Float32Array(NET.length);
+const SEG = 60, WIRE = [];
+for (const y of [-.8, -.55, -.28, 0, .28, .55, .8]) {
+  const r = Math.sqrt(1 - y * y);
+  WIRE.push(Array.from({ length: SEG }, (_, k) => [Math.cos(k / SEG * TAU) * r, y, Math.sin(k / SEG * TAU) * r]));
+}
+for (let m = 0; m < 10; m++) {
+  const a = m / 10 * Math.PI;
+  WIRE.push(Array.from({ length: SEG }, (_, k) => {
+    const th = k / SEG * TAU;
+    return [Math.cos(th) * Math.cos(a), Math.sin(th), Math.cos(th) * Math.sin(a)];
+  }));
+}
+function orbitPoint(th, a, b) {
+  const x = Math.cos(th), z = Math.sin(th), y1 = -z * Math.sin(a), z1 = z * Math.cos(a);
+  return [x * Math.cos(b) - y1 * Math.sin(b), x * Math.sin(b) + y1 * Math.cos(b), z1];
+}
+const ORBITS = [[1.1, .35, 1], [-.7, 1.25, 1.35], [.25, -1.05, .8]];
+const ORB_PTS = ORBITS.map(([a, b]) => Array.from({ length: 72 }, (_, k) => orbitPoint(k / 72 * TAU, a, b)));
+const orbPhase = [0, 2.1, 4.2];
+
+// ---------- Proyección ----------
+let cx = 0, cy = 0, S = 1, T = 0, DT = 0, spin = 0, tilt = .35, breath = 1;
+const P = { x: 0, y: 0, d: 0 };
+const rot = (a, tl) => ({ ca: Math.cos(a), sa: Math.sin(a), ct: Math.cos(tl), st: Math.sin(tl) });
+function proj(r, x, y, z, rad) {
+  const X = x * r.ca + z * r.sa, Z0 = -x * r.sa + z * r.ca;
+  const Y = y * r.ct - Z0 * r.st, Z = y * r.st + Z0 * r.ct;
+  const p = 3 / (3 - Z * rad);
+  P.x = cx + X * rad * S * p; P.y = cy + Y * rad * S * p; P.d = (Z + 1) / 2;
+  return P;
+}
+const outerR = (lat, b) => breath * (1 + b * .4 + level * .12) * (1 + weight.thinking * .06 * Math.sin(lat * 18 - T * 7));
+
+function dots(pts, r, radius, col, alpha, size0) {
+  for (const [x, y, z] of pts) {
+    const lat = Math.acos(y) / Math.PI, b = bandAt(lat);
+    const p = proj(r, x, y, z, radius(lat, b));
+    const size = size0 * (.6 + p.d * 1.4) + b * 1.4;
+    ctx.fillStyle = rgba(col, alpha * (.2 + p.d * .8) + b * .3);
+    ctx.fillRect(p.x - size / 2, p.y - size / 2, size, size);
+  }
+}
+function glow(radius, col, a) {
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+  g.addColorStop(0, rgba(col, a)); g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, radius, 0, TAU); ctx.fill();
+}
+function loop(r, pts, rad, col, base, gain) {
+  let px = 0, py = 0, pd = 0;
+  for (let k = 0; k <= pts.length; k++) {
+    const q = pts[k % pts.length], p = proj(r, q[0], q[1], q[2], rad);
+    if (k) {
+      ctx.strokeStyle = rgba(col, base + (pd + p.d) * gain);
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(p.x, p.y); ctx.stroke();
+    }
+    px = p.x; py = p.y; pd = p.d;
+  }
+}
+function spark(x, y, col, a, r) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, rgba(col, a)); g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+// ---------- Los cinco modelos ----------
+const DRAW = {
+  1(col) { // Universo: esfera dentro de esfera
+    const light = lighten(col, .5);
+    dots(OUTER, rot(spin, tilt), outerR, col, .85, 1);
+    glow(S * .6, light, .35 + level * .3);
+    dots(INNER, rot(-spin * 1.7, tilt + .5), (lat, b) => .42 * (1 + level * .25 + b * .2), light, 1, 1.1);
+  },
+  2(col) { // Núcleo: líneas de la superficie al centro
+    const r = rot(spin * .7, tilt), light = lighten(col, .55), rIn = .26 * (1 + level * .3);
+    const sp = .18 + weight.thinking * 1.1 + weight.speaking * .5 + weight.listening * .3 + level * .6;
+    dots(MID, r, outerR, col, .75, 1);
+    ctx.lineWidth = 1;
+    for (const s of SPOKES) {
+      const [x, y, z, , v] = s, lat = Math.acos(y) / Math.PI, ro = outerR(lat, bandAt(lat));
+      s[3] = (s[3] + DT * sp * v) % 1;
+      let p = proj(r, x, y, z, ro); const ax = p.x, ay = p.y, ad = p.d;
+      p = proj(r, x, y, z, rIn);
+      ctx.strokeStyle = rgba(col, .03 + ad * .17);
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(p.x, p.y); ctx.stroke();
+      p = proj(r, x, y, z, ro + (rIn - ro) * s[3]);
+      const sz = 1.3 + ad * 1.7;
+      ctx.fillStyle = rgba(light, (.35 + ad * .65) * (1 - s[3] * .4));
+      ctx.fillRect(p.x - sz / 2, p.y - sz / 2, sz, sz);
+    }
+    glow(S * .55, light, .5 + level * .35);
+    dots(CORE, rot(-spin * 2, tilt + .4), () => rIn, light, 1, 1.1);
+  },
+  3(col) { // Constelación: red de puntos y líneas
+    const r = rot(spin * .8, tilt), light = lighten(col, .5), active = weight.thinking + weight.speaking * .5;
+    for (let i = 0; i < NET.length; i++) {
+      const [x, y, z] = NET[i], lat = Math.acos(y) / Math.PI, p = proj(r, x, y, z, outerR(lat, bandAt(lat)));
+      NX[i] = p.x; NY[i] = p.y; ND[i] = p.d;
+    }
+    ctx.lineWidth = 1;
+    for (const [i, j, ph] of EDGES) {
+      const d = Math.min(ND[i], ND[j]), flash = active * Math.pow(Math.max(0, Math.sin(T * 2.5 + ph * 5)), 16);
+      ctx.strokeStyle = rgba(flash > .2 ? light : col, .04 + d * .3 + flash * .9);
+      ctx.beginPath(); ctx.moveTo(NX[i], NY[i]); ctx.lineTo(NX[j], NY[j]); ctx.stroke();
+    }
+    for (let i = 0; i < NET.length; i++) {
+      const s = 1.2 + ND[i] * 2.4;
+      ctx.fillStyle = rgba(col, .3 + ND[i] * .7);
+      ctx.fillRect(NX[i] - s / 2, NY[i] - s / 2, s, s);
+    }
+    glow(S * .6, light, .3 + level * .3);
+    dots(INNER, rot(-spin * 1.5, tilt + .6), () => .45 * (1 + level * .2), light, .9, 1);
+  },
+  4(col) { // Átomo: alambre, núcleo y órbitas
+    const r = rot(spin, tilt), light = lighten(col, .5), rad = breath * (1 + level * .12);
+    ctx.lineWidth = 1;
+    for (const w of WIRE) loop(r, w, rad, col, .02, .16);
+    glow(S * .6, light, .4 + level * .3);
+    dots(INNER, rot(-spin * 1.8, tilt + .5), (lat, b) => .42 * (1 + level * .25 + b * .2), light, 1, 1.1);
+    const ro = rot(spin * .35, tilt), sp = 1 + weight.thinking * 2.5 + level;
+    ORBITS.forEach(([a, b, v], i) => {
+      loop(ro, ORB_PTS[i], 1.22, col, .02, .2);
+      orbPhase[i] += DT * v * sp;
+      const q = orbitPoint(orbPhase[i], a, b), p = proj(ro, q[0], q[1], q[2], 1.22);
+      spark(p.x, p.y, light, .5 + p.d * .5, 9 + p.d * 6);
+      ctx.fillStyle = rgba(light, 1); ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+    });
+  },
+  5(col) { // Capas: tres esferas concéntricas
+    const light = lighten(col, .3), lighter = lighten(col, .6);
+    dots(OUTER, rot(spin, tilt), outerR, col, .7, .9);
+    dots(MID, rot(-spin * 1.4, tilt + 1.1), (lat, b) => .68 * (1 + level * .2 + b * .25), light, .85, 1);
+    glow(S * .5, lighter, .4 + level * .3);
+    dots(CORE, rot(spin * 2.2, tilt - .7), (lat, b) => .36 * (1 + level * .3), lighter, 1, 1.2);
+  },
+};
+
+// ---------- Bucle ----------
+let lastAccent = "";
+function frame(now) {
+  const t = now / 1000, dt = Math.min(.05, (now - (frame.last ?? now)) / 1000);
+  frame.last = now; T = t; DT = dt;
+  for (const k in weight) weight[k] += ((k === state ? 1 : 0) - weight[k]) * Math.min(1, dt * 5);
+  const col = [0, 0, 0], th = THEMES[theme];
+  for (const k in weight) for (let i = 0; i < 3; i++) col[i] += th[k][i] * weight[k];
+  const accent = `rgb(${col.map((v) => Math.round(v)).join(",")})`;
+  if (accent !== lastAccent) { document.documentElement.style.setProperty("--accent", accent); lastAccent = accent; }
+
+  sampleAudio(t, dt);
+  spin += dt * (.25 + weight.thinking * 2 + level * .8);
+  tilt = .35 + Math.sin(t * .3) * .08;
+  breath = 1 + Math.sin(t * 1.6) * .03 * weight.idle;
+
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#02030a"; ctx.fillRect(0, 0, W, H);
+  let box = null;
+  if (mini) {
+    const g = ctx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, "#151a26"); g.addColorStop(1, "#0d1018");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    box = [W - 280, H - 320, 240, 260];
+    ctx.save(); ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(...box, 22) : ctx.rect(...box);
+    ctx.fillStyle = "#02030a"; ctx.fill(); ctx.clip();
+    cx = box[0] + 120; cy = box[1] + 112; S = 62;
+  } else {
+    cx = W / 2; cy = H * .42; S = Math.min(W, H) * .2;
+  }
+  drawStars(t, dt);
+  ctx.globalCompositeOperation = "lighter";
+  glow(S * 2.6, col, .12 + level * .22);
+  DRAW[model](col);
+  ctx.globalCompositeOperation = "source-over";
+  if (box) {
+    ctx.restore();
+    ctx.strokeStyle = rgba(col, .45); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(...box, 22) : ctx.rect(...box); ctx.stroke();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- Controles de la vista previa ----------
+function chip(parent, label, onClick) {
+  const b = document.createElement("button");
+  b.className = "chip"; b.textContent = label; b.addEventListener("click", onClick);
+  parent.append(b);
+  return b;
+}
+const modelChips = Object.entries(MODELS).map(([n, [name]]) => chip($("g-model"), `${n} ${name}`, () => setModel(Number(n))));
+const bgChips = Object.entries(BGS).map(([k, name]) => chip($("g-bg"), name, () => setBg(k)));
+const stateChips = Object.keys(LABELS).map((k) => chip($("g-state"), STATE_NAMES[k], () => { stopSim(); setState(k); demoSubs(k); }));
+const swatches = Object.entries(THEMES).map(([k, v]) => {
+  const s = document.createElement("span");
+  s.className = "sw"; s.title = k; s.style.background = rgba(v.idle, 1);
+  s.addEventListener("click", () => setTheme(k));
+  $("g-theme").append(s);
+  return s;
+});
+function setModel(n) {
+  model = n;
+  modelChips.forEach((c, i) => c.classList.toggle("on", i + 1 === n));
+  $("desc").innerHTML = `<b>Modelo ${n} · ${MODELS[n][0]}:</b> ${MODELS[n][1]}`;
+}
+function setBg(k) { bg = k; bgChips.forEach((c, i) => c.classList.toggle("on", Object.keys(BGS)[i] === k)); }
+function setTheme(k) { theme = k; swatches.forEach((s, i) => s.classList.toggle("on", Object.keys(THEMES)[i] === k)); }
+function setState(k) {
+  state = k;
+  $("state").textContent = $("miniState").textContent = LABELS[k];
+  stateChips.forEach((c, i) => c.classList.toggle("on", Object.keys(LABELS)[i] === k));
+}
+function setMini(on) { mini = on; document.body.classList.toggle("mini", on); $("miniBtn").classList.toggle("on", on); }
+function setSubs(you, jarvis) { $("sub-you").textContent = you ? `«${you}»` : ""; $("sub-jarvis").textContent = jarvis; }
+function demoSubs(k) {
+  if (k === "listening") setSubs("Jarvis, ¿qué tiempo hace mañana?", "");
+  else if (k === "thinking") setSubs("Jarvis, ¿qué tiempo hace mañana?", "");
+  else if (k === "speaking") setSubs("Jarvis, ¿qué tiempo hace mañana?", "Mañana, 19 grados y despejado. Por la mañana refresca: lleva chaqueta.");
+  else setSubs("", "");
+}
+
+// ---------- Conversación ----------
+const pad = (n) => String(n).padStart(2, "0");
+const hhmm = (plus = 0) => { const d = new Date(Date.now() + plus * 60000); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+function addBubble(kind, text) {
+  $("bubbles").querySelector(".empty")?.remove();
+  const el = document.createElement("div"), span = document.createElement("span"), time = document.createElement("time");
+  el.className = `bubble ${kind}`; span.textContent = text; time.textContent = hhmm();
+  el.append(span, time);
+  $("bubbles").append(el);
+  $("bubbles").scrollTop = $("bubbles").scrollHeight;
+  return span;
+}
+$("clear").addEventListener("click", () => { $("bubbles").innerHTML = '<div class="empty">Conversación limpia. Háblame cuando quieras.</div>'; });
+addBubble("you", "Jarvis, pon AURA de Pablo Antonio");
+addBubble("jarvis", "Listo, ya está sonando.");
+
+// ---------- Simulación de una charla ----------
+const SCRIPT = [
+  { you: "Jarvis, ¿qué tiempo hace mañana?", jarvis: "Mañana, 19 grados y despejado. Por la mañana refresca: lleva chaqueta." },
+  { you: "Jarvis, ¿cómo va el PC?", jarvis: "Todo bien: la CPU va al 23 % y a 61 grados, y te quedan 72 GB libres en el disco C." },
+  { you: "Jarvis, recuérdame en 20 minutos sacar la ropa", jarvis: "Hecho, te aviso a las " + hhmm(20) + "." },
+  { you: "Jarvis, pon AURA de Pablo Antonio", jarvis: "Listo, ya está sonando.", song: ["AURA", "Pablo Antonio x Yaluna"] },
+];
+let simToken = 0;
+const wait = (ms, tok) => new Promise((ok, stop) => setTimeout(() => (tok === simToken ? ok() : stop("parada")), ms));
+async function runSim() {
+  const tok = ++simToken;
+  $("sim").classList.add("on"); $("sim").textContent = "■ Parar";
+  let i = 0;
+  try {
+    for (;;) {
+      const s = SCRIPT[i++ % SCRIPT.length];
+      setState("idle"); setSubs("", ""); await wait(1500, tok);
+      setState("listening");
+      const you = addBubble("you", "");
+      let acc = "";
+      for (const w of s.you.split(" ")) { acc += (acc ? " " : "") + w; setSubs(acc, ""); you.textContent = acc; await wait(230, tok); }
+      await wait(450, tok);
+      setState("thinking"); await wait(1800, tok);
+      setState("speaking");
+      if (s.song) { $("song").textContent = s.song[0]; $("artist").textContent = s.song[1]; songPos = 0; }
+      acc = "";
+      for (const w of s.jarvis.split(" ")) { acc += (acc ? " " : "") + w; setSubs(s.you, acc); await wait(250, tok); }
+      addBubble("jarvis", s.jarvis);
+      await wait(1500, tok);
+    }
+  } catch (e) { /* parada */ }
+}
+function stopSim() { simToken++; $("sim").classList.remove("on"); $("sim").textContent = "▶ Simular charla"; }
+$("sim").addEventListener("click", () => { if ($("sim").classList.contains("on")) { stopSim(); setState("idle"); setSubs("", ""); } else runSim(); });
+$("miniBtn").addEventListener("click", () => setMini(!mini));
+
+// ---------- Rendimiento y música (datos de ejemplo) ----------
+const GAUGES = { cpu: ["CPU", 22, 61], ram: ["RAM", 79, null], gpu: ["GPU", 6, 51] };
+for (const [id, [label]] of Object.entries(GAUGES)) {
+  $("gauges").insertAdjacentHTML("beforeend", `<div class="gauge"><div class="ring"><svg viewBox="0 0 64 64">
+    <circle class="track" cx="32" cy="32" r="27"/><circle class="val" id="g-${id}" cx="32" cy="32" r="27"/></svg>
+    <div class="num" id="n-${id}"></div></div><div class="lbl">${label}</div></div>`);
+}
+$("disks").innerHTML = [["C:", 70, "72 GB libres de 239"], ["D:", 71, "291 GB libres de 1000"]].map(([d, p, sub]) =>
+  `<div class="metric" style="margin-bottom:10px"><div class="row"><span>DISCO ${d}</span><b>${p} %</b></div><div class="bar"><i style="width:${p}%"></i></div><div class="foot" style="margin-top:3px">${sub}</div></div>`).join("");
+const tier = (v, warn, hot) => (v >= hot ? "#ff5a6a" : v >= warn ? "#ffb547" : "var(--accent)");
+function telemetry() {
+  for (const [id, g] of Object.entries(GAUGES)) {
+    g[1] = Math.max(2, Math.min(98, g[1] + (Math.random() - .5) * (id === "ram" ? 2 : 10)));
+    if (g[2] !== null) g[2] = Math.max(40, Math.min(88, g[2] + (Math.random() - .5) * 4));
+    const ring = $(`g-${id}`), v = g[1];
+    ring.style.strokeDashoffset = 169.65 * (1 - v / 100);
+    ring.style.stroke = g[2] !== null ? tier(g[2], 70, 85) : tier(v, 75, 90);
+    $(`n-${id}`).innerHTML = `${Math.round(v)}%${g[2] !== null ? `<small>${Math.round(g[2])}°C</small>` : "<small>13.6 GB</small>"}`;
+  }
+  $("uptime").textContent = `RED ↓ ${Math.round(2 + Math.random() * 40)} KB/s · ENCENDIDO 7h 44m`;
+}
+telemetry(); setInterval(telemetry, 1500);
+let songPos = 30, playing = true;
+setInterval(() => { if (playing) { songPos = (songPos + .4) % 100; $("songbar").style.width = songPos + "%"; } }, 500);
+$("playpause").addEventListener("click", () => {
+  playing = !playing;
+  $("playpause").innerHTML = playing ? '<path d="M4 2h3v12H4zM9 2h3v12H9z"/>' : '<path d="M4 2v12l10-6z"/>';
+});
+
+const DAYS = ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"];
+function clock() { const d = new Date(); $("clock").textContent = `${DAYS[d.getDay()]} ${pad(d.getDate())}/${pad(d.getMonth() + 1)} · ${hhmm()}`; }
+clock(); setInterval(clock, 1000);
+
+addEventListener("keydown", (e) => {
+  if (e.key >= "1" && e.key <= "5") setModel(Number(e.key));
+  else if (e.key === "m" || e.key === "M") setMini(!mini);
+  else if (e.key === "b" || e.key === "B") { const k = Object.keys(BGS); setBg(k[(k.indexOf(bg) + 1) % k.length]); }
+  else if (e.key === "c" || e.key === "C") { const k = Object.keys(THEMES); setTheme(k[(k.indexOf(theme) + 1) % k.length]); }
+  else if (e.key === " ") { e.preventDefault(); $("sim").click(); }
+});
+
+setModel(model); setBg(bg); setTheme(theme); setState(state); setMini(mini); demoSubs(state);
+if (params.has("sim")) runSim();
+</script>
+</body>
+</html>

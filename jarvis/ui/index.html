@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Jarvis</title>
+<style>
+  :root {
+    --bg: #050a0f; --panel: #080e15; --border: #112233;
+    --accent: #00d4ff; --accent2: #0066cc; --text: #e0f4ff; --dim: #4a7a99;
+    --ok: #00ff88; --warn: #ffaa00; --err: #ff3355;
+    --user: #0d1f2e; --bot: #060d14;
+    --hud: "Consolas", "Courier New", monospace;
+    --ui: "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    display: flex; flex-direction: column; color: var(--text); font: 14px var(--ui); user-select: none;
+    background:
+      radial-gradient(ellipse at 15% 0%, rgba(0, 102, 204, .12), transparent 55%),
+      radial-gradient(ellipse at 100% 100%, rgba(0, 212, 255, .06), transparent 50%),
+      var(--bg);
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(0, 212, 255, .03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 212, 255, .03) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+
+  /* Barra superior */
+  header { height: 48px; flex: none; display: flex; align-items: center; background: var(--panel); border-bottom: 1px solid var(--border); position: relative; z-index: 1; }
+  .drag { flex: 1; height: 100%; display: flex; align-items: center; gap: 18px; padding: 0 18px; cursor: default; }
+  .logo { font: bold 16px var(--hud); color: var(--accent); letter-spacing: .32em; text-shadow: 0 0 12px rgba(0, 212, 255, .6); }
+  .tag { font: 11px var(--hud); color: var(--dim); letter-spacing: .18em; }
+  .clock { margin-left: auto; font: 13px var(--hud); color: var(--accent); letter-spacing: .1em; }
+  .winbtn { width: 46px; height: 47px; border: 0; background: transparent; color: var(--dim); display: grid; place-items: center; cursor: pointer; }
+  .winbtn:hover { background: rgba(0, 212, 255, .08); color: var(--text); }
+  .winbtn.close:hover { background: var(--err); color: #fff; }
+
+  /* Cuerpo */
+  main { flex: 1; display: flex; gap: 16px; padding: 16px; min-height: 0; position: relative; z-index: 1; }
+  .card { background: rgba(8, 14, 21, .92); border: 1px solid var(--border); border-radius: 12px; position: relative; }
+  .card::before, .card::after { content: ""; position: absolute; width: 16px; height: 16px; border: 0 solid var(--accent); opacity: .55; pointer-events: none; }
+  .card::before { top: -1px; left: -1px; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 12px; }
+  .card::after { bottom: -1px; right: -1px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 12px; }
+
+  /* Panel izquierdo */
+  aside { width: 272px; flex: none; display: flex; flex-direction: column; padding: 18px 18px 16px; }
+  #reactor { width: 220px; height: 220px; align-self: center; }
+  .status { margin-top: 10px; text-align: center; font: bold 13px var(--hud); letter-spacing: .25em; color: var(--dim); transition: color .3s; }
+  .detail { text-align: center; font-size: 12px; color: var(--dim); min-height: 18px; margin-top: 4px; }
+  .divider { height: 1px; background: var(--border); margin: 14px 0; flex: none; }
+  .heading { font: bold 11px var(--hud); color: var(--accent); letter-spacing: .2em; margin-bottom: 10px; }
+  .stat { margin-bottom: 10px; }
+  .row { display: flex; justify-content: space-between; font: 11px var(--hud); color: var(--dim); letter-spacing: .1em; }
+  .row b { color: var(--text); font-weight: normal; }
+  .bar { height: 4px; background: #0b1520; border-radius: 2px; margin-top: 5px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); box-shadow: 0 0 8px var(--accent); transition: width .6s, background .6s, box-shadow .6s; }
+  .info { margin-bottom: 7px; }
+  .spacer { flex: 1; min-height: 12px; }
+  #voice { height: 40px; flex: none; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--dim); font: bold 12px var(--hud); letter-spacing: .15em; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px; transition: all .25s; }
+  #voice.on { color: var(--accent); border-color: var(--accent2); background: rgba(0, 212, 255, .12); box-shadow: inset 0 0 16px rgba(0, 212, 255, .15); }
+  #voice:disabled { opacity: .45; cursor: default; }
+
+  /* Conversación */
+  section { flex: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .logwrap { flex: 1; min-height: 0; display: flex; }
+  #log { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; user-select: text; }
+  #log::-webkit-scrollbar { width: 6px; }
+  #log::-webkit-scrollbar-thumb { background: var(--accent2); border-radius: 3px; }
+  .msg { max-width: 78%; animation: in .25s ease-out; }
+  @keyframes in { from { opacity: 0; transform: translateY(6px); } }
+  .who { font: bold 10px var(--hud); letter-spacing: .2em; margin-bottom: 5px; color: var(--dim); }
+  .who time { font-weight: normal; margin-left: 8px; opacity: .7; letter-spacing: .05em; }
+  .bubble { padding: 10px 14px; border-radius: 10px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.jarvis .who { color: var(--accent); }
+  .msg.jarvis .bubble { background: var(--bot); border: 1px solid var(--accent2); box-shadow: 0 0 12px rgba(0, 150, 255, .24); }
+  .msg.tu, .msg.voz { align-self: flex-end; }
+  .msg.tu .who, .msg.voz .who { text-align: right; }
+  .msg.tu .bubble, .msg.voz .bubble { background: var(--user); border: 1px solid var(--dim); }
+  .msg.recordatorio .who { color: var(--warn); }
+  .msg.recordatorio .bubble { background: rgba(255, 170, 0, .06); border: 1px solid rgba(255, 170, 0, .5); box-shadow: 0 0 12px rgba(255, 170, 0, .15); }
+  .msg.sistema { align-self: center; max-width: 92%; }
+  .msg.sistema .who { display: none; }
+  .msg.sistema .bubble { padding: 2px 10px; font: 11px var(--hud); color: var(--warn); }
+
+  /* Caja de órdenes */
+  form { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; }
+  .prompt { font: bold 16px var(--hud); color: var(--accent); }
+  #input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text); font: 15px var(--ui); height: 38px; user-select: text; }
+  #input::placeholder { color: var(--dim); }
+  .btn { height: 38px; padding: 0 18px; border: 1px solid var(--accent2); border-radius: 8px; background: rgba(0, 212, 255, .12); color: var(--accent); font: bold 12px var(--hud); letter-spacing: .15em; cursor: pointer; }
+  .btn:hover { background: rgba(0, 212, 255, .25); }
+  #stop { display: none; border-color: rgba(255, 51, 85, .6); color: var(--err); background: rgba(255, 51, 85, .08); }
+  #stop:hover { background: rgba(255, 51, 85, .2); }
+  #stop.show { display: inline-block; }
+</style>
+</head>
+<body>
+<header>
+  <div class="drag pywebview-drag-region">
+    <span class="logo">◈ JARVIS</span>
+    <span class="tag">ASISTENTE PERSONAL</span>
+    <span class="clock" id="clock"></span>
+  </div>
+  <button class="winbtn" id="min" title="Minimizar">
+    <svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor" stroke-width="1.4"/></svg>
+  </button>
+  <button class="winbtn close" id="close" title="Cerrar Jarvis">
+    <svg width="12" height="12" viewBox="0 0 12 12"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="currentColor" stroke-width="1.4"/></svg>
+  </button>
+</header>
+
+<main>
+  <aside class="card">
+    <canvas id="reactor"></canvas>
+    <div class="status" id="status">◌ INICIANDO</div>
+    <div class="detail" id="detail"></div>
+    <div class="divider"></div>
+    <div class="heading">◈ TELEMETRÍA</div>
+    <div class="stat"><div class="row"><span>CPU</span><b id="cpu-v">--</b></div><div class="bar"><i id="cpu-b"></i></div></div>
+    <div class="stat"><div class="row"><span>RAM</span><b id="ram-v">--</b></div><div class="bar"><i id="ram-b"></i></div></div>
+    <div class="stat"><div class="row"><span>ENERGÍA</span><b id="bat-v">--</b></div><div class="bar"><i id="bat-b"></i></div></div>
+    <div class="stat"><div class="row"><span>RED ↓</span><b id="net-v">--</b></div><div class="bar"><i id="net-b"></i></div></div>
+    <div class="divider"></div>
+    <div class="row info"><span>CEREBRO</span><b id="brain">--</b></div>
+    <div class="row info"><span>PC ENCENDIDO</span><b id="uptime">--</b></div>
+    <div class="row info"><span>RECORDATORIOS</span><b id="rem">--</b></div>
+    <div class="row info"><span>RECUERDOS</span><b id="mem">--</b></div>
+    <div class="spacer"></div>
+    <button id="voice" disabled>
+      <svg width="14" height="16" viewBox="0 0 14 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="1" width="6" height="9" rx="3"/><path d="M1.5 7.5a5.5 5.5 0 0 0 11 0M7 13v2.5"/></svg>
+      <span id="voice-label">MODO VOZ</span>
+    </button>
+  </aside>
+
+  <section>
+    <div class="card logwrap"><div id="log"></div></div>
+    <form class="card" id="form" autocomplete="off">
+      <span class="prompt">&gt;</span>
+      <input id="input" placeholder="Dame una orden…" spellcheck="false">
+      <button type="button" class="btn" id="stop" title="Esc">CALLAR</button>
+      <button type="submit" class="btn">ENVIAR</button>
+    </form>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const api = () => window.pywebview && window.pywebview.api;
+
+// --- Reloj ---
+const DAYS = ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"];
+const MONTHS = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
+const pad = (n) => String(n).padStart(2, "0");
+function tick() {
+  const d = new Date();
+  $("clock").textContent = `${DAYS[d.getDay()]} ${pad(d.getDate())} ${MONTHS[d.getMonth()]} · ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+setInterval(tick, 1000);
+tick();
+
+// --- Reactor: anillos, onda de voz y núcleo; cada estado tiene su color y su energía ---
+const STATES = {
+  boot:     { amp: .3,  speed: 1,   color: [0, 212, 255],   core: [10, 26, 42], label: "#4a7a99", icon: "◌" },
+  idle:     { amp: .15, speed: 1,   color: [0, 212, 255],   core: [10, 26, 42], label: "#4a7a99", icon: "●" },
+  awake:    { amp: .8,  speed: 1.7, color: [0, 255, 136],   core: [0, 47, 32],  label: "#00ff88", icon: "●" },
+  thinking: { amp: .5,  speed: 2.8, color: [255, 170, 0],   core: [43, 30, 5],  label: "#ffaa00", icon: "◌" },
+  speaking: { amp: 1,   speed: 1.4, color: [0, 212, 255],   core: [8, 34, 61],  label: "#00d4ff", icon: "◉" },
+  muted:    { amp: .04, speed: .35, color: [74, 122, 153],  core: [8, 14, 21],  label: "#4a7a99", icon: "○" },
+};
+const canvas = $("reactor"), ctx = canvas.getContext("2d");
+const SIZE = 220, C = SIZE / 2, R = C - 5, BARS = 48, TAU = Math.PI * 2;
+const dpr = window.devicePixelRatio || 1;
+canvas.width = SIZE * dpr; canvas.height = SIZE * dpr;
+ctx.scale(dpr, dpr);
+let current = "boot", amp = 0, speed = 1, phase = 0, spin = 0, think = 0;
+let color = [0, 212, 255], core = [10, 26, 42];
+const born = performance.now(), levels = new Float32Array(BARS);
+const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+
+function ray(angle, r0, r1) {
+  ctx.beginPath();
+  ctx.moveTo(Math.cos(angle) * r0, Math.sin(angle) * r0);
+  ctx.lineTo(Math.cos(angle) * r1, Math.sin(angle) * r1);
+  ctx.stroke();
+}
+
+function draw(now) {
+  const s = STATES[current];
+  amp += (s.amp - amp) * .08;
+  speed += (s.speed - speed) * .05;
+  think += ((current === "thinking" ? 1 : 0) - think) * .08;
+  color = mix(color, s.color, .08);
+  core = mix(core, s.core, .08);
+  phase += .08 * speed;
+  spin += .004 * speed;
+  const grow = 1 - Math.pow(1 - Math.min(1, (now - born) / 1400), 3);  // arranque: el reactor se despliega
+
+  ctx.clearRect(0, 0, SIZE, SIZE);
+  ctx.save();
+  ctx.translate(C, C);
+  ctx.scale(grow, grow);
+
+  const bg = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
+  bg.addColorStop(0, rgba(core, 1));
+  bg.addColorStop(1, "rgba(5,10,15,1)");
+  ctx.fillStyle = bg;
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.fill();
+
+  // Marcas exteriores que brillan en oleadas
+  for (let i = 0; i < 60; i++) {
+    const a = i / 60 * TAU + spin, long = i % 5 === 0;
+    ctx.strokeStyle = rgba(color, .2 + .6 * (.5 + .5 * Math.sin(a * 3 - phase * .6)));
+    ctx.lineWidth = long ? 2 : 1;
+    ray(a, long ? R - 12 : R - 8, R - 2);
+  }
+
+  // Arcos segmentados que giran a contracorriente
+  ctx.shadowBlur = 10; ctx.shadowColor = rgba(color, .8);
+  ctx.lineWidth = 3; ctx.lineCap = "butt"; ctx.strokeStyle = rgba(color, .75);
+  for (const [a0, a1] of [[0, .7], [1, 1.5], [1.9, 3], [3.4, 3.8], [4.2, 5.6]]) {
+    ctx.beginPath(); ctx.arc(0, 0, R - 20, a0 - spin * 1.8, a1 - spin * 1.8); ctx.stroke();
+  }
+  // Al pensar, un arco persigue a los demás
+  if (think > .01) {
+    ctx.lineWidth = 2; ctx.strokeStyle = rgba(color, think * .9);
+    ctx.beginPath(); ctx.arc(0, 0, R - 28, phase * .9, phase * .9 + 1.1); ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+
+  // Onda de voz: barras radiales
+  ctx.lineWidth = 3; ctx.lineCap = "round";
+  for (let i = 0; i < BARS; i++) {
+    const a = i / BARS * TAU - Math.PI / 2;
+    const wave = .5 + .5 * Math.sin(phase + i * .55) * Math.sin(phase * .37 + i * 1.3);
+    const target = current === "speaking" ? amp * (.15 + .85 * Math.random() * wave) : amp * wave;
+    levels[i] += (target - levels[i]) * .25;
+    const r0 = R * .58, len = 2 + levels[i] * R * .25;
+    ctx.strokeStyle = rgba(mix([0, 102, 204], color, Math.min(1, levels[i] * 1.4 + .2)), .45 + levels[i] * .55);
+    ray(a, r0, r0 + len);
+  }
+
+  // Anillos interiores y núcleo
+  ctx.lineWidth = 1; ctx.strokeStyle = rgba(color, .35);
+  ctx.beginPath(); ctx.arc(0, 0, R * .52, 0, TAU); ctx.stroke();
+  ctx.setLineDash([2, 6]);
+  ctx.beginPath(); ctx.arc(0, 0, R * .45, spin * 3, spin * 3 + TAU); ctx.stroke();
+  ctx.setLineDash([]);
+  const cr = R * .33 * (1 + .04 * Math.sin(now / 400) + amp * .06 * Math.sin(phase * 1.7));
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, cr);
+  glow.addColorStop(0, "rgba(235,250,255,.95)");
+  glow.addColorStop(.35, rgba(color, .55 + amp * .35));
+  glow.addColorStop(1, rgba(color, 0));
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(0, 0, cr, 0, TAU); ctx.fill();
+  ctx.lineWidth = 1.5; ctx.strokeStyle = rgba(color, .8);
+  ctx.beginPath(); ctx.arc(0, 0, R * .2, 0, TAU); ctx.stroke();
+
+  ctx.restore();
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+// --- Lo que Python llama (jarvis.state / jarvis.message) ---
+const WHO = { jarvis: "JARVIS", tu: "TÚ", voz: "TÚ · VOZ", recordatorio: "◈ RECORDATORIO", sistema: "" };
+const MAX_MESSAGES = 200;
+
+function typeInto(el, text) {
+  // Las respuestas de Jarvis aparecen escribiéndose, como en una terminal.
+  const step = Math.max(1, Math.ceil(text.length / 60));
+  let shown = 0;
+  const timer = setInterval(() => {
+    shown = Math.min(text.length, shown + step);
+    el.textContent = text.slice(0, shown);
+    scrollDown();
+    if (shown >= text.length) clearInterval(timer);
+  }, 16);
+}
+
+function scrollDown() { $("log").scrollTop = $("log").scrollHeight; }
+
+window.jarvis = {
+  state(name, label, detail) {
+    current = STATES[name] ? name : "idle";
+    const s = STATES[current];
+    $("status").textContent = `${s.icon} ${label}`;
+    $("status").style.color = s.label;
+    $("detail").textContent = detail || "";
+    $("stop").classList.toggle("show", name === "speaking");
+  },
+  message(role, text, time) {
+    const item = document.createElement("div");
+    item.className = `msg ${role}`;
+    const who = document.createElement("div");
+    who.className = "who";
+    who.textContent = WHO[role] ?? role;
+    const stamp = document.createElement("time");
+    stamp.textContent = time || "";
+    who.append(stamp);
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    item.append(who, bubble);
+    const log = $("log");
+    log.append(item);
+    while (log.children.length > MAX_MESSAGES) log.firstElementChild.remove();
+    if (role === "jarvis" || role === "recordatorio") typeInto(bubble, text);
+    else bubble.textContent = text;
+    scrollDown();
+  },
+};
+
+// --- Telemetría ---
+const LEVEL_COLORS = { ok: "#00d4ff", warn: "#ffaa00", err: "#ff3355" };
+function stat(id, text, percent, level) {
+  $(`${id}-v`).textContent = text;
+  const bar = $(`${id}-b`), c = LEVEL_COLORS[level];
+  bar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+  bar.style.background = c;
+  bar.style.boxShadow = `0 0 8px ${c}`;
+}
+const tier = (v, warn, err) => (v >= err ? "err" : v >= warn ? "warn" : "ok");
+function uptime(seconds) {
+  const h = Math.floor(seconds / 3600), m = Math.floor(seconds % 3600 / 60);
+  return h ? `${h}h ${pad(m)}m` : `${m}m`;
+}
+async function refreshTelemetry() {
+  try {
+    const t = await api().telemetry();
+    stat("cpu", `${Math.round(t.cpu)} %`, t.cpu, tier(t.cpu, 60, 80));
+    stat("ram", `${Math.round(t.ram)} %`, t.ram, tier(t.ram, 75, 90));
+    if (t.battery) {
+      const p = t.battery.percent;
+      stat("bat", `${t.battery.plugged ? "⚡ " : ""}${Math.round(p)} %`, p, p < 15 ? "err" : p < 30 ? "warn" : "ok");
+    } else {
+      stat("bat", "CORRIENTE", 100, "ok");
+    }
+    const kb = t.net / 1024;
+    stat("net", kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB/s` : `${Math.round(kb)} KB/s`, kb / 1024 * 10, "ok");  // 10 MB/s = barra llena
+    $("uptime").textContent = uptime(t.uptime);
+    $("rem").textContent = t.reminders;
+    $("mem").textContent = t.memories;
+  } catch (e) { /* la ventana se está cerrando */ }
+}
+
+// --- Controles ---
+function setVoice(on) {
+  $("voice").classList.toggle("on", on);
+  $("voice-label").textContent = on ? "MODO VOZ · ON" : "MODO VOZ · OFF";
+}
+$("form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = $("input").value.trim();
+  if (!text || !api()) return;
+  $("input").value = "";
+  api().send(text);
+});
+$("stop").addEventListener("click", () => api() && api().stop_speaking());
+$("min").addEventListener("click", () => api() && api().minimize());
+$("close").addEventListener("click", () => api() && api().close());
+$("voice").addEventListener("click", async () => setVoice(await api().toggle_mic()));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && api()) api().stop_speaking();
+});
+
+window.addEventListener("pywebviewready", async () => {
+  const info = await api().info();
+  $("brain").textContent = info.brain.toUpperCase();
+  if (info.voice) {
+    $("voice").disabled = false;
+    setVoice(info.listening);
+  } else {
+    $("voice-label").textContent = "SOLO TEXTO";
+  }
+  refreshTelemetry();
+  setInterval(refreshTelemetry, 3000);
+  $("input").focus();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "name": "jarvis",
+  "version": "0.1.0",
+  "description": "Piel de Jarvis para Claude Code: reactor animado, te escucha al decir «Jarvis» y lee las respuestas en voz alta.",
+  "types": "./types/index.d.ts"
+}

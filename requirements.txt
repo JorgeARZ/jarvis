@@ -1,0 +1,12 @@
+anthropic==2.8.0
+SpeechRecognition==3.17.0
+PyAudio==0.2.14
+pywin32==312
+pywebview==6.2.1
+psutil==7.2.2
+edge-tts==7.3.1
+pytest==9.2.0
+winrt-Windows.Foundation==4!10.0.28000.2957
+winrt-Windows.Media.Control==4!10.0.28000.2957
+pystray==0.19.5
+pillow==13.0.0

@@ -1,0 +1,20 @@
+{
+  "idioma": "es-ES",
+  "palabras_activacion": ["jarvis", "yarvis", "jarvi", "jarbis", "yarbis", "harvis", "charvis"],
+  "esfuerzo": "low",
+  "velocidad_voz": 1,
+  "minutos_conversacion": 30,
+  "auriculares": true,
+  "voz": "es-ES-AlvaroNeural",
+  "tono_voz": "-6Hz",
+  "conversacion_continua": true,
+  "silencio_para_terminar": 2,
+  "aplicaciones": {
+    "calculadora": "calc.exe",
+    "bloc de notas": "notepad.exe",
+    "explorador de archivos": "explorer.exe",
+    "configuración": "ms-settings:",
+    "administrador de tareas": "taskmgr.exe",
+    "paint": "mspaint.exe"
+  }
+}
